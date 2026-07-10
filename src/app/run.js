@@ -101,7 +101,8 @@ export async function run({ packageName, options }) {
           packageName,
           outputDir,
           logger,
-          useRoot: !capabilities.profileable && capabilities.rooted
+          useRoot: !capabilities.profileable && capabilities.rooted,
+          preferAppProfile: capabilities.profileable
         })
       : null;
     let capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
@@ -175,11 +176,12 @@ export async function run({ packageName, options }) {
           simpleperfCapture = options.mode === 'web'
             ? await createOptionalSimpleperfCapture({
                 adb,
-          packageName,
-          outputDir,
-          logger,
-          useRoot: !capabilities.profileable && capabilities.rooted
-        })
+                packageName,
+                outputDir,
+                logger,
+                useRoot: !capabilities.profileable && capabilities.rooted,
+                preferAppProfile: capabilities.profileable
+              })
             : null;
           capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
           webState?.updateRuntime({
@@ -443,14 +445,15 @@ function printStartupPanel({ packageName, deviceInfo, mode, runtimeLogPath, sess
   console.log('Press Ctrl-C to stop.');
 }
 
-async function createOptionalSimpleperfCapture({ adb, packageName, outputDir, logger, useRoot }) {
+async function createOptionalSimpleperfCapture({ adb, packageName, outputDir, logger, useRoot, preferAppProfile }) {
   try {
     return await createSimpleperfCapture({
       adb,
       packageName,
       outputDir,
       logger,
-      useRoot
+      useRoot,
+      preferAppProfile
     });
   } catch (error) {
     await logger?.warn('simpleperf CPU 录制不可用', {

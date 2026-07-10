@@ -1,3 +1,5 @@
+import { createWriteStream } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { spawnFile } from './process.js';
 
 export class AdbError extends Error {
@@ -39,6 +41,70 @@ export class AdbClient {
     if (result.code !== 0) {
       throw new AdbError(result.stderr.trim() || result.stdout.trim() || `adb pull ${remotePath}`);
     }
+  }
+
+  async execOutToFile(args, localPath, { decodeBase64 = false } = {}) {
+    await new Promise((resolve, reject) => {
+      const child = spawn('adb', [...this.baseArgs(), 'exec-out', ...args], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      const writer = createWriteStream(localPath, { encoding: decodeBase64 ? 'binary' : undefined });
+      let stderr = '';
+      let pendingBase64 = '';
+      let settled = false;
+
+      const finalize = (error) => {
+        if (settled) return;
+        settled = true;
+        if (error) {
+          writer.destroy();
+          reject(error);
+          return;
+        }
+        writer.end(() => resolve());
+      };
+
+      child.stderr.setEncoding('utf8');
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      child.on('error', (error) => finalize(error));
+      writer.on('error', (error) => finalize(error));
+
+      if (decodeBase64) {
+        child.stdout.setEncoding('utf8');
+        child.stdout.on('data', (chunk) => {
+          pendingBase64 += chunk.replace(/\s+/g, '');
+          const usableLength = pendingBase64.length - (pendingBase64.length % 4);
+          if (usableLength <= 0) return;
+          const encoded = pendingBase64.slice(0, usableLength);
+          pendingBase64 = pendingBase64.slice(usableLength);
+          if (encoded) {
+            writer.write(Buffer.from(encoded, 'base64'));
+          }
+        });
+      } else {
+        child.stdout.on('data', (chunk) => {
+          writer.write(chunk);
+        });
+      }
+
+      child.on('close', (code) => {
+        if (code !== 0) {
+          finalize(new AdbError(stderr.trim() || `adb exec-out ${args.join(' ')}`));
+          return;
+        }
+        if (decodeBase64 && pendingBase64) {
+          try {
+            writer.write(Buffer.from(pendingBase64, 'base64'));
+          } catch (error) {
+            finalize(error);
+            return;
+          }
+        }
+        finalize();
+      });
+    });
   }
 
   async ensureDevice() {

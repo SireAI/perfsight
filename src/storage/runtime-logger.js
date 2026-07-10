@@ -8,12 +8,13 @@ const RETENTION_DAYS = 7;
 export async function createRuntimeLogger({ outputDir, packageName }) {
   const logsDir = path.join(outputDir, 'logs');
   const packageLogsDir = path.join(logsDir, sanitizePackageName(packageName));
-  await mkdir(packageLogsDir, { recursive: true });
   await pruneExpiredLogs(logsDir);
+  await mkdir(packageLogsDir, { recursive: true });
   const filePath = path.join(
     packageLogsDir,
     `${timestampStamp()}.log`
   );
+  await appendFile(filePath, '', 'utf8');
   const logger = new RuntimeLogger(filePath);
   await logger.info('日志系统已启动', {
     package: packageName,

@@ -2,13 +2,17 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import { renderLivePage } from './templates.js';
+import { renderCpuProfilePreparingPage, renderLivePage } from './templates.js';
 
 export function startWebServer({ host, port, state }) {
   const server = http.createServer(async (request, response) => {
     try {
       if (request.method === 'GET' && (request.url === '/' || request.url === '/index.html')) {
         send(response, 200, 'text/html; charset=utf-8', renderLivePage());
+        return;
+      }
+      if (request.method === 'GET' && request.url === '/cpu-profile/pending') {
+        send(response, 200, 'text/html; charset=utf-8', renderCpuProfilePreparingPage());
         return;
       }
       if (request.method === 'GET' && request.url === '/api/state') {
@@ -37,6 +41,16 @@ export function startWebServer({ host, port, state }) {
         try {
           const capture = await state.stopCpuProfile();
           send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, capture }));
+        } catch (error) {
+          send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String(error.message || error) }));
+        }
+        return;
+      }
+      if (request.method === 'POST' && request.url === '/api/client-log') {
+        try {
+          const payload = await readJsonBody(request);
+          await state.logClientEvent(String(payload?.event || 'unknown'), payload?.details || {});
+          send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true }));
         } catch (error) {
           send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String(error.message || error) }));
         }
@@ -115,4 +129,25 @@ async function sendFile(response, filePath, options = {}) {
     return;
   }
   createReadStream(filePath).pipe(response);
+}
+
+function readJsonBody(request) {
+  return new Promise((resolve, reject) => {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (chunk) => {
+      body += chunk;
+      if (body.length > 1_000_000) {
+        reject(new Error('request body too large'));
+      }
+    });
+    request.on('end', () => {
+      try {
+        resolve(body ? JSON.parse(body) : {});
+      } catch (error) {
+        reject(error);
+      }
+    });
+    request.on('error', reject);
+  });
 }

@@ -18,6 +18,8 @@
 - Node tests cover leak watermark/structure decisions and meminfo parsing
 - `docs/npm_architecture.md`, `docs/leak_capture_design.md`, and README were aligned with npm direction
 - this harness was added to guide future AI-driven work
+- simpleperf recording for profileable apps now prefers `run-as` + `simpleperf record -p <pid>` with `task-clock:u`
+- app-private `perf.data` export now uses `adb exec-out run-as ... base64` decoding locally, which restored valid Gecko profile generation on `2210132C / Android 16 / user`
 
 ## Open Work
 
@@ -34,6 +36,7 @@
 - HPROF capture availability depends on debuggable/root capability
 - Web UI is intentionally lightweight and may need UX hardening after real use
 - npm package name `@perfsight/cli` may need registry ownership/namespace confirmation before publishing
+- simpleperf behavior still varies by device build; rooted shell `-p <pid>` and profileable `run-as -p <pid>` paths should both stay covered in validation
 
 ## Validation Baseline
 
@@ -48,6 +51,12 @@
 - unit tests passed
 - CLI help smoke passed
 - package dry-run passed with a clean tarball
+- manual device validation on `2210132C / Android 16 / user` confirmed:
+  - `run-as <package> simpleperf record -p <pid> -e task-clock:u -f 99 -g -o <file>` records successfully
+  - `run-as <package> kill -INT <simpleperf-pid>` finalizes the file successfully
+  - `adb exec-out run-as <package> cat <file>` corrupted the pulled binary on this device
+  - `adb exec-out run-as <package> sh -c "base64 <file>"` decoded locally preserves a valid `perf.data`
+  - the bundled Gecko converter then generates a valid `.gecko-profile.json`
 
 ## Next Entry Point
 

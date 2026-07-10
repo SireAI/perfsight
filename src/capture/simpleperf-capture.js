@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
@@ -13,7 +13,8 @@ export async function createSimpleperfCapture({
   packageName,
   outputDir,
   logger,
-  useRoot = false
+  useRoot = false,
+  preferAppProfile = false
 }) {
   const command = await resolveDeviceSimpleperfCommand(adb);
   const geckoProfileConverter = await resolveGeckoProfileConverter();
@@ -22,6 +23,7 @@ export async function createSimpleperfCapture({
     device_command: command,
     export_root_dir: path.join(outputDir, 'simpleperf', sanitizePackageName(packageName)),
     use_root: useRoot,
+    prefer_app_profile: preferAppProfile,
     gecko_converter_source: geckoProfileConverter?.source || '',
     gecko_converter_script: geckoProfileConverter?.scriptPath || '',
     gecko_converter_python: geckoProfileConverter?.pythonPath || ''
@@ -32,6 +34,7 @@ export async function createSimpleperfCapture({
     outputDir,
     logger: logger || null,
     useRoot,
+    preferAppProfile,
     command,
     geckoProfileConverter
   });
@@ -64,13 +67,66 @@ export function getBundledSimpleperfHostLibraryPath() {
   return libraryPath && existsSync(libraryPath) ? libraryPath : '';
 }
 
+export function buildSimpleperfRecordPlans({ command, packageName, pid, remotePerfData, preferAppProfile }) {
+  const relativeRemotePerfData = path.basename(remotePerfData);
+  const appPidPlan = {
+    mode: 'app-pid',
+    event: 'task-clock:u',
+    remotePerfData: relativeRemotePerfData,
+    remoteScope: 'run-as',
+    targetPid: pid,
+    startCommand: [
+      'run-as',
+      quote(packageName),
+      'sh -c',
+      quote([
+        'nohup',
+        quote(command),
+        'record',
+        '-p', String(pid),
+        '-e', 'task-clock:u',
+        '-f', '99',
+        '-g',
+        '-o', quote(relativeRemotePerfData),
+        '</dev/null',
+        '>/dev/null',
+        '2>&1',
+        '&',
+        'echo $!'
+      ].join(' '))
+    ].join(' ')
+  };
+  const pidPlan = {
+    mode: 'pid',
+    event: 'cpu-cycles:u',
+    remotePerfData,
+    remoteScope: 'shell',
+    startCommand: [
+      'nohup',
+      quote(command),
+      'record',
+      '-p', String(pid),
+      '-e', 'cpu-cycles:u',
+      '-g',
+      '-o', quote(remotePerfData),
+      '</dev/null',
+      '>/dev/null',
+      '2>&1',
+      '&',
+      'echo $!'
+    ].join(' ')
+  };
+  return preferAppProfile ? [appPidPlan, pidPlan] : [pidPlan];
+}
+
 class SimpleperfCapture {
-  constructor({ adb, packageName, outputDir, logger, useRoot, command, geckoProfileConverter }) {
+  constructor({ adb, packageName, outputDir, logger, useRoot, preferAppProfile, command, geckoProfileConverter }) {
     this.adb = adb;
     this.packageName = packageName;
     this.outputDir = outputDir;
     this.logger = logger;
     this.useRoot = useRoot;
+    this.preferAppProfile = preferAppProfile;
     this.command = command;
     this.geckoProfileConverter = geckoProfileConverter || null;
     this.activeSession = null;
@@ -81,6 +137,10 @@ class SimpleperfCapture {
       return this.adb.shell(`su -c ${quote(command)}`, { check });
     }
     return this.adb.shell(command, { check });
+  }
+
+  async runAsShell(command, { check = false } = {}) {
+    return this.adb.shell(`run-as ${quote(this.packageName)} sh -c ${quote(command)}`, { check });
   }
 
   async start(sample) {
@@ -97,58 +157,51 @@ class SimpleperfCapture {
     const remotePerfData = `/data/local/tmp/${fileStem}.perf.data`;
     const localPerfData = path.join(sessionDir, `${fileStem}.perf.data`);
     const geckoProfilePath = path.join(sessionDir, `${fileStem}.gecko-profile.json`);
+    const plans = buildSimpleperfRecordPlans({
+      command: this.command,
+      packageName: this.packageName,
+      pid,
+      remotePerfData,
+      preferAppProfile: this.preferAppProfile
+    });
     await this.logger?.info('准备启动 simpleperf 录制', {
       package: this.packageName,
       pid,
       session_dir: sessionDir,
       local_perf_data_path: localPerfData,
-      local_gecko_profile_path: geckoProfilePath
+      local_gecko_profile_path: geckoProfilePath,
+      candidate_modes: plans.map((plan) => plan.mode).join(',')
     });
-    const startCommand = [
-      'nohup',
-      quote(this.command),
-      'record',
-      '-p', String(pid),
-      '-g',
-      '-o', quote(remotePerfData),
-      '</dev/null',
-      '>/dev/null',
-      '2>&1',
-      '&',
-      'echo $!'
-    ].join(' ');
-    const output = (await this.shell(startCommand, { check: false })).trim();
-    const devicePid = parseDevicePid(output);
-    if (!devicePid) {
-      throw new AdbError(`failed to start simpleperf recording${output ? `: ${output}` : ''}`);
-    }
-    await sleep(300);
-    const running = await this.isProcessRunning(devicePid);
-    if (!running) {
-      throw new AdbError(`simpleperf exited immediately${output ? `: ${output}` : ''}`);
-    }
+    const launch = await this.launchRecording(plans);
     this.activeSession = {
-      devicePid,
+      devicePid: launch.devicePid,
       appPid: pid,
-      remotePerfData,
+      remotePerfData: launch.plan.remotePerfData,
       localPerfData,
       geckoProfilePath,
       startedAt: sample.timestamp,
       startedAtIso: sample.timestampIso,
-      packageStem
+      packageStem,
+      mode: launch.plan.mode,
+      event: launch.plan.event,
+      remoteScope: launch.plan.remoteScope || 'shell'
     };
     await this.logger?.info('开始录制 simpleperf CPU profile', {
       package: this.packageName,
       pid,
-      device_pid: devicePid,
+      device_pid: launch.devicePid,
+      mode: launch.plan.mode,
+      event: launch.plan.event,
       output_path: localPerfData,
-      remote_output_path: remotePerfData,
+      remote_output_path: this.activeSession.remotePerfData,
       use_root: this.useRoot,
       command: this.command
     });
     return {
       pid,
-      devicePid,
+      devicePid: launch.devicePid,
+      mode: launch.plan.mode,
+      event: launch.plan.event,
       startedAt: sample.timestamp,
       startedAtIso: sample.timestampIso
     };
@@ -173,41 +226,59 @@ class SimpleperfCapture {
         package: this.packageName,
         pid: session.appPid,
         device_pid: session.devicePid,
+        mode: session.mode || '',
+        event: session.event || '',
         remote_output_path: session.remotePerfData,
         local_output_path: session.localPerfData
       });
-      await this.shell(`kill -INT ${session.devicePid}`, { check: false });
-      const exited = await this.waitForProcessExit(session.devicePid, 15000);
+      await this.signalRecording(session, 'INT');
+      const exited = await this.waitForProcessExit(session, 15000);
       if (!exited) {
-        await this.shell(`kill -TERM ${session.devicePid}`, { check: false });
-        if (!(await this.waitForProcessExit(session.devicePid, 5000))) {
-          await this.shell(`kill -KILL ${session.devicePid}`, { check: false });
+        await this.signalRecording(session, 'TERM');
+        if (!(await this.waitForProcessExit(session, 5000))) {
+          await this.signalRecording(session, 'KILL');
         }
       }
-      const remoteSize = await this.waitForRemotePerfData(session.remotePerfData);
+      const remoteSize = await this.waitForRemotePerfData(session);
       if (remoteSize <= 0) {
         throw new AdbError(`simpleperf produced empty file: ${session.remotePerfData}`);
       }
       await this.logger?.info('simpleperf 录制文件已稳定，开始导出', {
         package: this.packageName,
         pid: session.appPid,
+        mode: session.mode || '',
+        event: session.event || '',
         remote_output_path: session.remotePerfData,
         remote_size: remoteSize
       });
-      await this.ensureRemotePerfDataReadable(session.remotePerfData);
-      await this.adb.pull(session.remotePerfData, session.localPerfData);
+      await this.exportPerfData(session);
+      const localPerfDataSize = await this.localFileSize(session.localPerfData);
+      if (localPerfDataSize <= 0) {
+        throw new AdbError(`simpleperf local perf.data missing after pull: ${session.localPerfData}`);
+      }
       await this.logger?.info('simpleperf perf.data 已拉取到本地', {
         package: this.packageName,
         pid: session.appPid,
-        local_output_path: session.localPerfData
+        mode: session.mode || '',
+        event: session.event || '',
+        local_output_path: session.localPerfData,
+        local_output_size: localPerfDataSize
       });
-      await this.shell(`rm -f ${quote(session.remotePerfData)}`, { check: false });
+      await this.removeRemotePerfData(session).catch(() => {});
       let geckoProfileError = '';
+      let localGeckoProfileSize = 0;
       if (this.geckoProfileConverter) {
         try {
           await this.generateGeckoProfile({
             perfDataPath: session.localPerfData,
             geckoProfilePath: session.geckoProfilePath
+          });
+          localGeckoProfileSize = await this.localFileSize(session.geckoProfilePath);
+          await this.logger?.info('simpleperf Gecko profile 已生成', {
+            package: this.packageName,
+            pid: session.appPid,
+            gecko_profile_path: session.geckoProfilePath,
+            gecko_profile_size: localGeckoProfileSize
           });
         } catch (error) {
           geckoProfileError = String(error?.message || error);
@@ -231,8 +302,12 @@ class SimpleperfCapture {
       await this.logger?.info('simpleperf CPU profile 录制完成', {
         package: this.packageName,
         pid: session.appPid,
+        mode: session.mode || '',
+        event: session.event || '',
         output_path: session.localPerfData,
+        output_size: localPerfDataSize,
         gecko_profile_path: geckoProfileError ? '' : session.geckoProfilePath,
+        gecko_profile_size: geckoProfileError ? 0 : localGeckoProfileSize,
         remote_output_path: session.remotePerfData,
         remote_size: remoteSize,
         duration_sec: durationSec
@@ -254,12 +329,14 @@ class SimpleperfCapture {
         package: this.packageName,
         pid: session.appPid,
         device_pid: session.devicePid,
+        mode: session.mode || '',
+        event: session.event || '',
         error: stopError
       });
       throw error;
     } finally {
       if (stopError) {
-        await this.shell(`rm -f ${quote(session.remotePerfData)}`, { check: false }).catch(() => {});
+        await this.removeRemotePerfData(session).catch(() => {});
       }
     }
   }
@@ -272,10 +349,154 @@ class SimpleperfCapture {
       package: this.packageName,
       pid: session.appPid,
       device_pid: session.devicePid,
+      mode: session.mode || '',
+      event: session.event || '',
       remote_output_path: session.remotePerfData
     });
-    await this.shell(`kill -KILL ${session.devicePid}`, { check: false }).catch(() => {});
-    await this.shell(`rm -f ${quote(session.remotePerfData)}`, { check: false }).catch(() => {});
+    await this.signalRecording(session, 'KILL').catch(() => {});
+    await this.removeRemotePerfData(session).catch(() => {});
+  }
+
+  async launchRecording(plans) {
+    const failures = [];
+    for (const plan of plans) {
+      await this.logger?.info('尝试启动 simpleperf 录制策略', {
+        package: this.packageName,
+        mode: plan.mode,
+        event: plan.event,
+        remote_output_path: plan.remotePerfData
+      });
+      const output = (await this.startRemoteRecordingCommand(plan.startCommand)).trim();
+      const hintedPid = parseDevicePid(output);
+      const devicePid = await this.resolveRecorderPid(plan, hintedPid);
+      if (!devicePid) {
+        failures.push(`${plan.mode}: ${normalizeCommandFailure(output)}`);
+        await this.logger?.warn('simpleperf 录制策略启动失败', {
+          package: this.packageName,
+          mode: plan.mode,
+          event: plan.event,
+          error: normalizeCommandFailure(output)
+        });
+        continue;
+      }
+      await sleep(300);
+      const running = await this.isProcessRunning({
+        devicePid,
+        remoteScope: plan.remoteScope || 'shell'
+      });
+      if (!running) {
+        const reason = normalizeCommandFailure(output, 'recording exited immediately');
+        failures.push(`${plan.mode}: ${reason}`);
+        await this.logger?.warn('simpleperf 录制策略启动后立即退出', {
+          package: this.packageName,
+          mode: plan.mode,
+          event: plan.event,
+          device_pid: devicePid,
+          error: reason
+        });
+        continue;
+      }
+      return { plan, devicePid };
+    }
+    const detail = failures.length ? `: ${failures.join('; ')}` : '';
+    throw new AdbError(`failed to start simpleperf recording${detail}`);
+  }
+
+  async resolveRecorderPid(plan, hintedPid) {
+    if (plan.mode !== 'app-pid') {
+      return hintedPid;
+    }
+    const remoteName = path.basename(plan.remotePerfData || '');
+    const processes = await this.listSimpleperfProcesses();
+    const exact = processes.find((proc) => (
+      proc.args.includes(remoteName)
+      && proc.args.includes(`-p ${plan.targetPid}`)
+    ));
+    if (exact?.pid) {
+      await this.logger?.info('simpleperf app-pid 模式已解析真实 recorder pid', {
+        package: this.packageName,
+        hinted_pid: hintedPid || 0,
+        recorder_pid: exact.pid,
+        args: exact.args
+      });
+      return exact.pid;
+    }
+    await this.logger?.warn('simpleperf app-pid 模式未解析到真实 recorder pid，回退到提示 pid', {
+      package: this.packageName,
+      hinted_pid: hintedPid || 0,
+      remote_name: remoteName
+    });
+    return hintedPid;
+  }
+
+  async listSimpleperfProcesses() {
+    const output = await this.shell(
+      `ps -A -o PID,PPID,NAME,ARGS | grep simpleperf | grep -v grep`,
+      { check: false }
+    );
+    return String(output || '')
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map(parsePsProcessLine)
+      .filter(Boolean);
+  }
+
+  startRemoteRecordingCommand(command) {
+    return new Promise((resolve, reject) => {
+      const child = spawn('adb', [...this.adb.baseArgs(), 'shell', command], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let stdout = '';
+      let stderr = '';
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        child.kill('SIGTERM');
+        reject(new AdbError(`simpleperf start command timed out${stderr.trim() ? `: ${stderr.trim()}` : ''}`));
+      }, 5000);
+      const finalizeResolve = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.kill('SIGTERM');
+        resolve(value);
+      };
+      const finalizeReject = (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
+        child.kill('SIGTERM');
+        reject(error);
+      };
+      child.stdout.setEncoding('utf8');
+      child.stderr.setEncoding('utf8');
+      child.stdout.on('data', (chunk) => {
+        stdout += chunk;
+        const devicePid = parseDevicePid(stdout);
+        if (devicePid) {
+          finalizeResolve(stdout);
+        }
+      });
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
+      child.once('error', (error) => {
+        finalizeReject(error);
+      });
+      child.once('close', (code) => {
+        if (settled) return;
+        const text = `${stdout}\n${stderr}`.trim();
+        if (code === 0 && stdout.trim()) {
+          finalizeResolve(stdout);
+          return;
+        }
+        finalizeReject(new AdbError(text || `adb shell start command exited with code ${code ?? 'unknown'}`));
+      });
+    });
   }
 
   async generateGeckoProfile({ perfDataPath, geckoProfilePath }) {
@@ -300,33 +521,41 @@ class SimpleperfCapture {
     });
   }
 
-  async isProcessRunning(devicePid) {
-    const output = (await this.shell(`kill -0 ${devicePid} >/dev/null 2>&1; echo $?`, { check: false })).trim();
+  async isProcessRunning(session) {
+    const output = session?.remoteScope === 'run-as'
+      ? (
+          await this.shell(`ps -A -o PID | grep -w ${session.devicePid} >/dev/null 2>&1; echo $?`, { check: false })
+        ).trim()
+      : (
+          await this.commandForSession(session, `kill -0 ${session.devicePid} >/dev/null 2>&1; echo $?`, { check: false })
+        ).trim();
     return output.split(/\r?\n/).map((line) => line.trim()).find(Boolean) === '0';
   }
 
-  async waitForProcessExit(devicePid, timeoutMs) {
+  async waitForProcessExit(session, timeoutMs) {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-      if (!(await this.isProcessRunning(devicePid))) {
+      if (!(await this.isProcessRunning(session))) {
         return true;
       }
       await sleep(250);
     }
-    return !(await this.isProcessRunning(devicePid));
+    return !(await this.isProcessRunning(session));
   }
 
-  async remoteFileSize(remotePath) {
-    const output = (await this.shell(`wc -c < ${quote(remotePath)} 2>/dev/null`, { check: false })).trim();
+  async remoteFileSize(session) {
+    const output = (
+      await this.commandForSession(session, `wc -c < ${quote(session.remotePerfData)} 2>/dev/null`, { check: false })
+    ).trim();
     return /^\d+$/.test(output) ? Number(output) : 0;
   }
 
-  async waitForRemotePerfData(remotePath, timeoutMs = 30000) {
+  async waitForRemotePerfData(session, timeoutMs = 30000) {
     const deadline = Date.now() + timeoutMs;
     let lastSize = -1;
     let stableHits = 0;
     while (Date.now() < deadline) {
-      const size = await this.remoteFileSize(remotePath);
+      const size = await this.remoteFileSize(session);
       if (size > 0) {
         if (size === lastSize) stableHits += 1;
         else stableHits = 0;
@@ -335,12 +564,56 @@ class SimpleperfCapture {
       lastSize = size;
       await sleep(500);
     }
-    return this.remoteFileSize(remotePath);
+    return this.remoteFileSize(session);
   }
 
-  async ensureRemotePerfDataReadable(remotePath) {
-    if (!this.useRoot) return;
-    await this.shell(`chmod 0644 ${quote(remotePath)}`, { check: false });
+  async commandForSession(session, command, { check = false } = {}) {
+    if (session?.remoteScope === 'run-as') {
+      return this.runAsShell(command, { check });
+    }
+    return this.shell(command, { check });
+  }
+
+  async signalRecording(session, signal) {
+    await this.commandForSession(session, `kill -${signal} ${session.devicePid}`, { check: false });
+  }
+
+  async exportPerfData(session) {
+    if (session.remoteScope === 'run-as') {
+      // Streaming app-private perf.data via plain cat corrupted binary output on this device.
+      // Base64 keeps the transfer stable, then we decode locally back to the original file.
+      await this.adb.execOutToFile(
+        ['run-as', this.packageName, 'sh', '-c', `base64 ${quote(session.remotePerfData)}`],
+        session.localPerfData,
+        { decodeBase64: true }
+      );
+      return;
+    }
+    await this.ensureRemotePerfDataReadable(session);
+    await this.adb.pull(session.remotePerfData, session.localPerfData);
+  }
+
+  async ensureRemotePerfDataReadable(session) {
+    if (!this.useRoot || session?.remoteScope === 'run-as') return;
+    await this.shell(`chmod 0644 ${quote(session.remotePerfData)}`, { check: false });
+  }
+
+  async removeRemotePerfData(session) {
+    const sidecarPath = `${session.remotePerfData}_jit_app_cache`;
+    await this.commandForSession(
+      session,
+      `rm -f ${quote(session.remotePerfData)} ${quote(sidecarPath)}`,
+      { check: false }
+    );
+  }
+
+  async localFileSize(filePath) {
+    try {
+      const info = await stat(filePath);
+      return info.size;
+    } catch {
+      return 0;
+    }
   }
 }
 
@@ -517,6 +790,25 @@ function runProcess(command, args, options = {}) {
 function parseDevicePid(output) {
   const match = String(output || '').match(/(^|\n)\s*(\d+)\s*(?=\n|$)/);
   return match ? Number(match[2]) : 0;
+}
+
+function parsePsProcessLine(line) {
+  const match = String(line || '').trim().match(/^(\d+)\s+(\d+)\s+(\S+)\s+(.*)$/);
+  if (!match) return null;
+  return {
+    pid: Number(match[1]),
+    ppid: Number(match[2]),
+    name: match[3],
+    args: match[4]
+  };
+}
+
+function normalizeCommandFailure(output, fallback = 'start command returned no pid') {
+  return String(output || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join(' | ') || fallback;
 }
 
 function quote(value) {

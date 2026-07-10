@@ -265,6 +265,71 @@ export function renderLivePage() {
       text-transform: uppercase;
       letter-spacing: 0.06em;
     }
+    .label-with-help {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .help-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1;
+      cursor: help;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .help-tooltip {
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 8px);
+      z-index: 20;
+      width: min(300px, 68vw);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      background: rgba(9, 17, 31, 0.98);
+      box-shadow: 0 14px 28px rgba(0, 0, 0, 0.32);
+      display: grid;
+      gap: 8px;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate(-50%, 4px);
+      transition: opacity 120ms ease, transform 120ms ease;
+    }
+    .label-with-help:hover .help-tooltip,
+    .label-with-help:focus-within .help-tooltip {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    .help-tooltip-text {
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.45;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .help-tooltip pre {
+      margin: 0;
+      padding: 10px;
+      overflow-x: auto;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font: 11px/1.45 "SFMono-Regular", "Menlo", monospace;
+      text-transform: none;
+      letter-spacing: 0;
+      white-space: pre;
+    }
     .state-item strong {
       color: var(--text);
       font-weight: 600;
@@ -678,7 +743,11 @@ export function renderLivePage() {
                 <div class="state-grid">
                   <div class="state-item"><span>Max Java Heap</span><strong id="appMaxHeapText">-</strong></div>
                   <div class="state-item"><span>Debuggable</span><strong id="debuggableText">-</strong></div>
-                  <div class="state-item"><span>Profileable</span><strong id="profileableText">-</strong></div>
+                  <div class="state-item">
+                    <span class="label-with-help">Profileable <span class="help-badge" aria-label="Show AndroidManifest.xml profileable configuration" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text">Add this inside <code>&lt;application&gt;</code> in <code>AndroidManifest.xml</code>:</span><pre>&lt;profileable
+    android:shell="true" /&gt;</pre></span></span>
+                    <strong id="profileableText">-</strong>
+                  </div>
                 </div>
               </div>
             </div>
@@ -792,7 +861,9 @@ export function renderLivePage() {
     let dumpInFlight = false;
     let manualDumpMessage = '';
     let cpuProfileInFlight = false;
+    let cpuProfilePendingAction = '';
     let cpuProfileMessage = '';
+    let cpuProfileResultWindow = null;
     let cpuProfileTimerHandle = null;
     let notificationsReady = false;
     let lastSeenDumpKey = null;
@@ -1391,13 +1462,17 @@ export function renderLivePage() {
       setText('dumpStatusText', status || 'idle');
     }
 
+    function cpuProfileActionEnabled(payload) {
+      return Boolean(payload && (payload.manual_cpu_profile_enabled || payload.cpu_profile_in_progress));
+    }
+
     function setCpuProfileLoading(active) {
       cpuProfileInFlight = active;
       const button = document.getElementById('cpuProfileButton');
       button.textContent = active
         ? 'Loading...'
         : (currentPayload && currentPayload.cpu_profile_in_progress ? cpuProfileButtonStopText : cpuProfileButtonStartText);
-      button.disabled = active || !(currentPayload && currentPayload.manual_cpu_profile_enabled);
+      button.disabled = active || !cpuProfileActionEnabled(currentPayload);
     }
 
     function formatElapsedDuration(totalSeconds) {
@@ -1426,6 +1501,16 @@ export function renderLivePage() {
     }
 
     function syncCpuProfileLoadingFromPayload(payload) {
+      if (cpuProfilePendingAction === 'start' && payload && payload.cpu_profile_in_progress) {
+        cpuProfilePendingAction = '';
+        setCpuProfileLoading(false);
+        return;
+      }
+      if (cpuProfilePendingAction === 'stop' && payload && !payload.cpu_profile_in_progress) {
+        cpuProfilePendingAction = '';
+        setCpuProfileLoading(false);
+        return;
+      }
       if (cpuProfileInFlight) return;
       setCpuProfileLoading(false);
     }
@@ -1438,6 +1523,98 @@ export function renderLivePage() {
       if (dumpInFlight) {
         setDumpLoading(false, resolveDumpStatusText(payload));
       }
+    }
+
+    function prepareCpuProfileResultWindow() {
+      try {
+        const popup = window.open('/cpu-profile/pending', '_blank');
+        if (!popup) return false;
+        cpuProfileResultWindow = popup;
+        return true;
+      } catch {
+        cpuProfileResultWindow = null;
+        return false;
+      }
+    }
+
+    function releaseCpuProfileResultWindow(message) {
+      if (!cpuProfileResultWindow || cpuProfileResultWindow.closed) {
+        cpuProfileResultWindow = null;
+        return;
+      }
+      if (!message) {
+        cpuProfileResultWindow = null;
+        return;
+      }
+      try {
+        cpuProfileResultWindow.document.title = 'PerfSight';
+        cpuProfileResultWindow.document.body.innerHTML = '<div style="margin:24px;font-family:IBM Plex Sans,Noto Sans SC,sans-serif;color:#0f172a;">' + escapeHtml(message) + '</div>';
+      } catch {}
+      cpuProfileResultWindow = null;
+    }
+
+    function openCpuProfileResult(url) {
+      if (!url) return false;
+      let popup = cpuProfileResultWindow && !cpuProfileResultWindow.closed ? cpuProfileResultWindow : null;
+      cpuProfileResultWindow = null;
+      try {
+        if (popup) {
+          try {
+            popup.opener = null;
+          } catch {}
+          popup.location.replace(url);
+          popup.focus();
+          return true;
+        }
+      } catch {
+        popup = null;
+      }
+      try {
+        popup = window.open(url, '_blank', 'noopener,noreferrer');
+      } catch {
+        popup = null;
+      }
+      return Boolean(popup);
+    }
+
+    async function waitForCpuProfileDownloadReady(downloadUrl, timeoutMs) {
+      if (!downloadUrl) return false;
+      const deadline = Date.now() + timeoutMs;
+      let attempts = 0;
+      while (Date.now() < deadline) {
+        attempts += 1;
+        try {
+          const response = await fetch(downloadUrl, {
+            method: 'HEAD',
+            cache: 'no-store'
+          });
+          if (response.ok) return { ok: true, status: response.status, attempts };
+          await sendClientLog('cpu_profile_download_probe', {
+            download_url: downloadUrl,
+            status: response.status,
+            attempts
+          });
+        } catch {}
+        await new Promise(function (resolve) { window.setTimeout(resolve, 250); });
+      }
+      return { ok: false, status: 0, attempts };
+    }
+
+    async function sendClientLog(event, details) {
+      try {
+        await fetch('/api/client-log', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: {
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({
+            event,
+            details: details || {}
+          }),
+          keepalive: true
+        });
+      } catch {}
     }
 
     function renderDumpHistory(history) {
@@ -1541,7 +1718,7 @@ export function renderLivePage() {
       setText('rootedText', payload && payload.rooted ? 'supported' : 'unsupported');
       manualDumpButton.disabled = !(payload && payload.manual_dump_enabled) || dumpInFlight;
       const cpuProfileButton = document.getElementById('cpuProfileButton');
-      cpuProfileButton.disabled = !(payload && payload.manual_cpu_profile_enabled) || cpuProfileInFlight;
+      cpuProfileButton.disabled = !cpuProfileActionEnabled(payload) || cpuProfileInFlight;
       cpuProfileButton.textContent = payload && payload.cpu_profile_in_progress ? cpuProfileButtonStopText : cpuProfileButtonStartText;
       refreshCpuProfileTimer();
       const capabilityHint = dumpCapabilitySummary(payload);
@@ -1607,14 +1784,34 @@ export function renderLivePage() {
     async function triggerCpuProfile() {
       const cpuProfileButton = document.getElementById('cpuProfileButton');
       if (cpuProfileButton.disabled) return;
+      const inProgress = Boolean(currentPayload && currentPayload.cpu_profile_in_progress);
+      await sendClientLog('cpu_profile_button_clicked', {
+        action: inProgress ? 'stop' : 'start',
+        cpu_profile_in_progress: inProgress,
+        manual_cpu_profile_enabled: Boolean(currentPayload && currentPayload.manual_cpu_profile_enabled)
+      });
+      if (inProgress) {
+        prepareCpuProfileResultWindow();
+      }
+      cpuProfilePendingAction = inProgress ? 'stop' : 'start';
       setCpuProfileLoading(true);
       try {
-        const inProgress = Boolean(currentPayload && currentPayload.cpu_profile_in_progress);
         const response = await fetch(inProgress ? '/api/cpu-profile/stop' : '/api/cpu-profile/start', {
           method: 'POST',
           cache: 'no-store'
         });
         const payload = await response.json();
+        await sendClientLog('cpu_profile_api_response', {
+          action: inProgress ? 'stop' : 'start',
+          ok: Boolean(response.ok && payload.ok),
+          status: response.status,
+          error: payload && payload.error ? String(payload.error) : '',
+          firefox_profiler_url: payload?.capture?.firefox_profiler_url || '',
+          profiler_source_download_url: payload?.capture?.profiler_source_download_url || '',
+          perf_data_download_url: payload?.capture?.perf_data_download_url || '',
+          gecko_profile_download_url: payload?.capture?.gecko_profile_download_url || '',
+          gecko_profile_error: payload?.capture?.gecko_profile_error || ''
+        });
         if (!response.ok || !payload.ok) throw new Error(payload.error || 'cpu profile failed');
         if (inProgress) {
           cpuProfileMessage = payload.capture.gecko_profile_name
@@ -1622,18 +1819,57 @@ export function renderLivePage() {
             : 'cpu profile saved';
           await poll(true);
           if (payload.capture.firefox_profiler_url) {
-            window.open(payload.capture.firefox_profiler_url, '_blank', 'noopener,noreferrer');
+            const readiness = await waitForCpuProfileDownloadReady(payload.capture.profiler_source_download_url, 12000);
+            await sendClientLog('cpu_profile_download_readiness', {
+              ready: readiness.ok,
+              status: readiness.status,
+              attempts: readiness.attempts,
+              profiler_source_download_url: payload.capture.profiler_source_download_url || '',
+              firefox_profiler_url: payload.capture.firefox_profiler_url || ''
+            });
+            if (readiness.ok) {
+              const opened = openCpuProfileResult(payload.capture.firefox_profiler_url);
+              await sendClientLog('cpu_profile_open_attempt', {
+                opened,
+                firefox_profiler_url: payload.capture.firefox_profiler_url || ''
+              });
+              if (!opened) {
+                cpuProfileMessage = 'cpu profile ready, but the browser blocked opening it automatically';
+              }
+            } else {
+              releaseCpuProfileResultWindow('CPU profile is ready, but the trace file was not ready to open yet.');
+              cpuProfileMessage = 'cpu profile saved, but the trace file was not ready to open';
+            }
           } else if (payload.capture.gecko_profile_error) {
+            releaseCpuProfileResultWindow('CPU profile is ready, but Firefox export failed.');
             cpuProfileMessage = 'cpu profile saved, but Firefox export failed: ' + payload.capture.gecko_profile_error;
+          } else {
+            releaseCpuProfileResultWindow('CPU profile is ready, but no viewer URL was returned.');
+            cpuProfileMessage = 'cpu profile ready, but no viewer URL was returned';
+            await sendClientLog('cpu_profile_missing_viewer_url', {
+              perf_data_download_url: payload.capture.perf_data_download_url || '',
+              gecko_profile_download_url: payload.capture.gecko_profile_download_url || '',
+              gecko_profile_error: payload.capture.gecko_profile_error || ''
+            });
           }
         } else {
           cpuProfileMessage = 'simpleperf recording started';
           await poll(true);
         }
       } catch (error) {
+        cpuProfilePendingAction = '';
+        await sendClientLog('cpu_profile_error', {
+          action: inProgress ? 'stop' : 'start',
+          error: String(error)
+        });
+        if (inProgress) {
+          releaseCpuProfileResultWindow('CPU profile failed: ' + String(error));
+        }
         cpuProfileMessage = 'cpu profile failed: ' + String(error);
       } finally {
-        setCpuProfileLoading(false);
+        if (!cpuProfilePendingAction) {
+          setCpuProfileLoading(false);
+        }
         cpuChartLabel.textContent = cpuProfileMessage || cpuChartLabel.textContent;
         drawCharts(currentSamples);
       }
@@ -1698,6 +1934,90 @@ export function renderLivePage() {
     ensureCpuProfileTimerLoop();
     poll();
   </script>
+</body>
+</html>`;
+}
+
+export function renderCpuProfilePreparingPage() {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PerfSight</title>
+  <link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URL}">
+  <style>
+    :root {
+      --bg: #09111f;
+      --panel: rgba(14, 25, 44, 0.92);
+      --border: rgba(128, 167, 255, 0.18);
+      --text: #e8f0ff;
+      --muted: #9fb0cf;
+      --accent: #40c4aa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      font-family: "IBM Plex Sans", "Noto Sans SC", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at top left, rgba(85, 153, 255, 0.22), transparent 32%),
+        radial-gradient(circle at bottom right, rgba(64, 196, 170, 0.16), transparent 28%),
+        linear-gradient(180deg, #07101d 0%, #0b1629 100%);
+    }
+    .panel {
+      width: min(460px, calc(100vw - 32px));
+      padding: 24px 26px;
+      border-radius: 18px;
+      border: 1px solid var(--border);
+      background: var(--panel);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+      backdrop-filter: blur(10px);
+      display: grid;
+      gap: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 650;
+    }
+    p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .bar {
+      position: relative;
+      overflow: hidden;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08);
+    }
+    .bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 40%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, rgba(64, 196, 170, 0), rgba(64, 196, 170, 0.95), rgba(143, 184, 255, 0));
+      animation: slide 1.2s linear infinite;
+    }
+    @keyframes slide {
+      from { transform: translateX(-120%); }
+      to { transform: translateX(320%); }
+    }
+  </style>
+</head>
+<body>
+  <main class="panel">
+    <h1>Preparing CPU trace</h1>
+    <p>PerfSight is finalizing the recording and will open Firefox Profiler when the trace is ready.</p>
+    <div class="bar" aria-hidden="true"></div>
+  </main>
 </body>
 </html>`;
 }

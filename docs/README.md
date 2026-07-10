@@ -5,6 +5,7 @@
 ## Product
 
 - [product.md](/Users/sire/develop/project/perfsight/docs/product.md)
+- [perfsight_intro_zh.md](/Users/sire/develop/project/perfsight/docs/perfsight_intro_zh.md)
 
 Describes scope, target usage, and product intent.
 

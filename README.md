@@ -95,6 +95,7 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
 - reconnect-aware device state
 
 On macOS, PerfSight bundles the simpleperf Gecko conversion runtime used to open CPU recordings in Firefox Profiler. Other hosts fall back to a local Android NDK simpleperf install when available.
+For debuggable/profileable apps on restricted user builds, PerfSight prefers `run-as <package> simpleperf record -p <pid> -e task-clock:u -f 99 -g`, then exports the app-private `perf.data` through `adb exec-out` for local Gecko profile conversion.
 
 ## More Docs
 

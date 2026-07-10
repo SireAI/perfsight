@@ -11,6 +11,23 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.2] - 2026-07-10
+
+### Added
+
+- Chinese intro document covering positioning, quick start, and detailed usage
+
+### Changed
+
+- CPU recording now prefers profileable `run-as ... simpleperf record -p <pid>` capture and app-private export on restricted user builds
+- Web UI now opens CPU traces in a dedicated new window flow with a pending page and inline manifest guidance for `profileable`
+
+### Fixed
+
+- app-private `perf.data` export no longer corrupts recordings before Gecko profile conversion
+- CPU trace opening no longer replaces the main dashboard or leaves the pending page behind after successful handoff
+- release docs and handoff notes now match the current CPU recording implementation
+
 ## [0.3.1] - 2026-06-08
 
 ### Added

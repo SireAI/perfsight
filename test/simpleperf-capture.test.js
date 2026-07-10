@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import {
   buildFirefoxProfilerUrl,
+  buildSimpleperfRecordPlans,
   getBundledGeckoProfileConverterPath,
   getBundledSimpleperfHostLibraryPath,
   getBundledSimpleperfRuntimeDir
@@ -50,6 +51,41 @@ test('buildFirefoxProfilerUrl encodes the local profile URL', () => {
     url,
     'https://profiler.firefox.com/from-url/http%3A%2F%2F127.0.0.1%3A8877%2Fdownloads%2Fcpu-profile%2F1%2Fperf-data'
   );
+});
+
+test('buildSimpleperfRecordPlans prefers app-pid mode for profileable packages', () => {
+  const plans = buildSimpleperfRecordPlans({
+    command: '/system/bin/simpleperf',
+    packageName: 'com.example.app',
+    pid: 23028,
+    remotePerfData: '/data/local/tmp/profile.perf.data',
+    preferAppProfile: true
+  });
+
+  assert.equal(plans[0].mode, 'app-pid');
+  assert.equal(plans[0].event, 'task-clock:u');
+  assert.equal(plans[0].remotePerfData, 'profile.perf.data');
+  assert.equal(plans[0].remoteScope, 'run-as');
+  assert.match(plans[0].startCommand, /run-as 'com\.example\.app' sh -c/);
+  assert.match(plans[0].startCommand, /record -p 23028 -e task-clock:u -f 99 -g/);
+  assert.match(plans[0].startCommand, /profile\.perf\.data/);
+  assert.equal(plans[1].mode, 'pid');
+});
+
+test('buildSimpleperfRecordPlans keeps pid mode first without app preference', () => {
+  const plans = buildSimpleperfRecordPlans({
+    command: '/system/bin/simpleperf',
+    packageName: 'com.example.app',
+    pid: 23028,
+    remotePerfData: '/data/local/tmp/profile.perf.data',
+    preferAppProfile: false
+  });
+
+  assert.equal(plans[0].mode, 'pid');
+  assert.equal(plans[0].event, 'cpu-cycles:u');
+  assert.equal(plans[0].remoteScope, 'shell');
+  assert.match(plans[0].startCommand, /record -p 23028 -e cpu-cycles:u -g -o '\/data\/local\/tmp\/profile\.perf\.data'/);
+  assert.equal(plans.length, 1);
 });
 
 test('bundled Gecko converter runtime is available in the package tree', () => {
@@ -116,6 +152,50 @@ test('WebState records CPU profile events with Firefox Profiler links', () => {
   );
   assert.equal(state.payload().cpu_profile_export_dir, '/tmp/simpleperf/com.example.app');
   assert.deepEqual(state.findCpuProfile(1), event);
+});
+
+test('WebState falls back to perf.data Firefox Profiler links when Gecko export is unavailable', () => {
+  const sample = createSample();
+  const state = new WebState({
+    packageName: 'com.example.app',
+    intervalSec: 0.5,
+    csvPath: '/tmp/sample.csv',
+    metaPath: '/tmp/sample.json',
+    sampleStore: {
+      snapshot() {
+        return [sample];
+      },
+      latest() {
+        return sample;
+      },
+      clear() {}
+    },
+    capture: null,
+    dumpReason: 'leak capture disabled',
+    capabilities: {
+      debuggable: true,
+      profileable: true,
+      rooted: false
+    },
+    deviceInfo: {},
+    appMaxJavaHeapMb: null,
+    simpleperfCapture: {},
+    webBaseUrl: 'http://127.0.0.1:8877',
+    cpuProfileExportDir: '/tmp/simpleperf/com.example.app'
+  });
+
+  const event = state.recordCpuProfile(sample, {
+    perfDataPath: '/tmp/profile.perf.data',
+    geckoProfilePath: '',
+    geckoProfileError: 'converter unavailable',
+    durationSec: 10
+  });
+
+  assert.equal(event.gecko_profile_download_url, '');
+  assert.equal(
+    event.firefox_profiler_url,
+    'https://profiler.firefox.com/from-url/http%3A%2F%2F127.0.0.1%3A8877%2Fdownloads%2Fcpu-profile%2F1%2Fperf-data'
+  );
 });
 
 test('WebState start/stop CPU recording stores active range metadata', async () => {

@@ -241,8 +241,16 @@ export class WebState {
   }
 
   recordCpuProfile(sample, result) {
+    const cpuProfileId = this.nextCpuProfileId++;
+    const perfDataDownloadUrl = `/downloads/cpu-profile/${cpuProfileId}/perf-data`;
+    const geckoProfileDownloadUrl = result.geckoProfilePath
+      ? `/downloads/cpu-profile/${cpuProfileId}/gecko-profile`
+      : '';
+    const profilerSourceUrl = this.webBaseUrl
+      ? `${this.webBaseUrl}${geckoProfileDownloadUrl || perfDataDownloadUrl}`
+      : '';
     const event = {
-      id: this.nextCpuProfileId++,
+      id: cpuProfileId,
       timestamp: result.startedAt ?? sample?.timestamp ?? 0,
       timestamp_iso: result.startedAtIso || sample?.timestampIso || '',
       started_at_iso: result.startedAtIso || sample?.timestampIso || '',
@@ -255,14 +263,10 @@ export class WebState {
       gecko_profile_name: result.geckoProfilePath ? path.basename(result.geckoProfilePath) : '',
       gecko_profile_error: result.geckoProfileError || '',
       duration_sec: result.durationSec,
-      perf_data_download_url: `/downloads/cpu-profile/${this.nextCpuProfileId - 1}/perf-data`,
-      gecko_profile_download_url: result.geckoProfilePath
-        ? `/downloads/cpu-profile/${this.nextCpuProfileId - 1}/gecko-profile`
-        : '',
-      firefox_profiler_url: this.webBaseUrl
-        && result.geckoProfilePath
-        ? buildFirefoxProfilerUrl(`${this.webBaseUrl}/downloads/cpu-profile/${this.nextCpuProfileId - 1}/gecko-profile`)
-        : ''
+      perf_data_download_url: perfDataDownloadUrl,
+      gecko_profile_download_url: geckoProfileDownloadUrl,
+      profiler_source_download_url: geckoProfileDownloadUrl || perfDataDownloadUrl,
+      firefox_profiler_url: profilerSourceUrl ? buildFirefoxProfilerUrl(profilerSourceUrl) : ''
     };
     this.cpuProfileHistory.push(event);
     if (this.logger) {
@@ -274,6 +278,7 @@ export class WebState {
         export_dir: this.cpuProfileExportDir || '',
         perf_data_download_url: event.perf_data_download_url,
         gecko_profile_download_url: event.gecko_profile_download_url || '',
+        profiler_source_download_url: event.profiler_source_download_url || '',
         firefox_profiler_url: event.firefox_profiler_url || '',
         gecko_profile_error: event.gecko_profile_error || ''
       });
@@ -353,6 +358,10 @@ export class WebState {
     if (this.simpleperfCapture && typeof this.simpleperfCapture.abort === 'function') {
       void this.simpleperfCapture.abort().catch(() => {});
     }
+  }
+
+  async logClientEvent(event, details = {}) {
+    await this.logger?.info(`Web UI ${event}`, details);
   }
 
   async runDumpHook({ event, status, sample, dumpType, result, reasons, errorMessage }) {
