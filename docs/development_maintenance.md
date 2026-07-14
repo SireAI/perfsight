@@ -21,7 +21,7 @@ npm run web -- com.mi.car.mobile --enable-leak-capture
 Forward extra CLI options through npm with a second `--`:
 
 ```bash
-npm run text -- com.mi.car.mobile --enable-leak-capture -- --output-dir /tmp/perfsight-output --quiet-samples
+npm run text -- com.mi.car.mobile --enable-leak-capture -- --output-dir /tmp/perfsight-output --show-samples
 ```
 
 Helpful command topics:
@@ -44,7 +44,7 @@ Useful options:
 - `--serial`
 - `--output-dir`
 - `--reset-output-dir`
-- `--quiet-samples`
+- `--show-samples`
 - `--enable-leak-capture`
 - `--dump-hook`
 
@@ -78,7 +78,7 @@ PerfSight writes managed artifacts under `output-dir/`:
 
 `--reset-output-dir` removes the current package's managed artifacts before the next run. It does not delete unrelated files under `output-dir`.
 
-`--quiet-samples` only affects text mode. It suppresses the periodic sample lines while keeping startup, error, and automatic dump event output visible.
+`--show-samples` only affects text mode. Periodic sample lines are hidden by default; this option enables them while startup, error, and automatic dump events remain visible in either case.
 
 Runtime logs are retained for seven days.
 

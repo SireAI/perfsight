@@ -8,6 +8,7 @@ export function createOutputLayout({ outputDir, packageName, stamp, leakDumpDir 
   const capturesRootDir = path.join(outputDir, leakDumpDir);
   const capturesPackageDir = path.join(capturesRootDir, packageStem);
   const simpleperfPackageDir = path.join(outputDir, 'simpleperf', packageStem);
+  const perfettoPackageDir = path.join(outputDir, 'perfetto', packageStem);
   const logsPackageDir = path.join(outputDir, 'logs', packageStem);
   return {
     packageStem,
@@ -18,6 +19,7 @@ export function createOutputLayout({ outputDir, packageName, stamp, leakDumpDir 
     capturesRootDir,
     capturesPackageDir,
     simpleperfPackageDir,
+    perfettoPackageDir,
     logsPackageDir
   };
 }
@@ -28,6 +30,7 @@ export async function resetPackageArtifacts({ outputDir, packageName, leakDumpDi
     path.join(outputDir, 'sessions', packageStem),
     path.join(outputDir, leakDumpDir, packageStem),
     path.join(outputDir, 'simpleperf', packageStem),
+    path.join(outputDir, 'perfetto', packageStem),
     path.join(outputDir, 'logs', packageStem)
   ];
   await Promise.all(targets.map((target) => rm(target, { recursive: true, force: true })));
@@ -35,6 +38,7 @@ export async function resetPackageArtifacts({ outputDir, packageName, leakDumpDi
     pruneEmptyDir(path.join(outputDir, 'sessions')),
     pruneEmptyDir(path.join(outputDir, leakDumpDir)),
     pruneEmptyDir(path.join(outputDir, 'simpleperf')),
+    pruneEmptyDir(path.join(outputDir, 'perfetto')),
     pruneEmptyDir(path.join(outputDir, 'logs'))
   ]);
 }
@@ -44,6 +48,7 @@ export async function ensureOutputLayout(layout) {
     mkdir(layout.sessionDir, { recursive: true }),
     mkdir(layout.capturesRootDir, { recursive: true }),
     mkdir(layout.simpleperfPackageDir, { recursive: true }),
+    mkdir(layout.perfettoPackageDir, { recursive: true }),
     mkdir(layout.logsPackageDir, { recursive: true })
   ]);
 }

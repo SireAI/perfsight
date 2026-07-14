@@ -11,6 +11,22 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.3] - 2026-07-14
+
+### Added
+
+- Perfetto App Trace recording in Web and interactive text mode, with target-app frame, rendering, input, scheduling, and CPU-frequency signals
+- Interactive text-mode controls for Perfetto Trace, simpleperf CPU recording, and manual HPROF capture
+
+### Changed
+
+- text mode is quiet by default; `--show-samples` enables periodic sample output
+
+### Fixed
+
+- recording leases now use process-list checks on device builds where `kill -0` cannot reliably observe live recorders
+- shutdown and adb-disconnect cleanup stop active simpleperf and Perfetto recordings before removing device-side temporary artifacts
+
 ## [0.3.2] - 2026-07-10
 
 ### Added

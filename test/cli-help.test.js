@@ -10,14 +10,14 @@ test('parseArgs recognizes help command and topic', () => {
 });
 
 test('parseArgs recognizes text subcommand', () => {
-  const parsed = parseArgs(['text', 'com.example.app', '--dump-hook', '/tmp/on-dump.sh', '--reset-output-dir', '--quiet-samples']);
+  const parsed = parseArgs(['text', 'com.example.app', '--dump-hook', '/tmp/on-dump.sh', '--reset-output-dir', '--show-samples']);
   assert.equal(parsed.command, 'text');
   assert.equal(parsed.helpTopic, '');
   assert.equal(parsed.packageName, 'com.example.app');
   assert.equal(parsed.options.mode, 'text');
   assert.equal(parsed.options['dump-hook'], '/tmp/on-dump.sh');
   assert.equal(parsed.options['reset-output-dir'], true);
-  assert.equal(parsed.options['quiet-samples'], true);
+  assert.equal(parsed.options['show-samples'], true);
 });
 
 test('parseArgs recognizes web subcommand', () => {
@@ -74,9 +74,10 @@ test('printHelp shows text topic help', () => {
   let text = '';
   printHelp({ write(chunk) { text += chunk; } }, 'text');
   assert.match(text, /Usage: perfsight text <package> \[options\]/);
-  assert.match(text, /Text mode prints live samples/);
+  assert.match(text, /Text mode writes CSV\/session metadata/);
   assert.match(text, /--reset-output-dir/);
-  assert.match(text, /--quiet-samples/);
+  assert.match(text, /--show-samples/);
+  assert.doesNotMatch(text, /--quiet-samples/);
   assert.match(text, /--dump-hook <command>/);
   assert.doesNotMatch(text, /--no-export-report/);
 });

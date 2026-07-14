@@ -46,6 +46,24 @@ export function startWebServer({ host, port, state }) {
         }
         return;
       }
+      if (request.method === 'POST' && request.url === '/api/perfetto/start') {
+        try {
+          const capture = await state.startPerfetto();
+          send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, capture }));
+        } catch (error) {
+          send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String(error.message || error) }));
+        }
+        return;
+      }
+      if (request.method === 'POST' && request.url === '/api/perfetto/stop') {
+        try {
+          const capture = await state.stopPerfetto();
+          send(response, 200, 'application/json; charset=utf-8', JSON.stringify({ ok: true, capture }));
+        } catch (error) {
+          send(response, 400, 'application/json; charset=utf-8', JSON.stringify({ ok: false, error: String(error.message || error) }));
+        }
+        return;
+      }
       if (request.method === 'POST' && request.url === '/api/client-log') {
         try {
           const payload = await readJsonBody(request);
@@ -83,6 +101,27 @@ export function startWebServer({ host, port, state }) {
           contentType: artifact === 'gecko-profile' ? 'application/json; charset=utf-8' : 'application/octet-stream',
           attachmentName: path.basename(filePath),
           cors: true,
+          headOnly: request.method === 'HEAD'
+        });
+        return;
+      }
+      const perfettoMatch = request.url.match(/^\/downloads\/perfetto\/(\d+)\/(trace|config|manifest)$/);
+      if ((request.method === 'GET' || request.method === 'HEAD') && perfettoMatch) {
+        const event = state.findPerfetto(Number(perfettoMatch[1]));
+        const artifact = perfettoMatch[2];
+        const filePath = artifact === 'trace' ? event?.trace_path : artifact === 'config' ? event?.config_path : event?.manifest_path;
+        if (!filePath) {
+          send(response, 404, 'text/plain; charset=utf-8', 'Perfetto trace not found');
+          return;
+        }
+        await sendFile(response, filePath, {
+          contentType: artifact === 'trace'
+            ? 'application/octet-stream'
+            : artifact === 'config'
+              ? 'text/plain; charset=utf-8'
+              : 'application/json; charset=utf-8',
+          attachmentName: path.basename(filePath),
+          cors: artifact === 'trace',
           headOnly: request.method === 'HEAD'
         });
         return;

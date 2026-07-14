@@ -25,12 +25,12 @@ bin/
 
 src/
   cli/        参数解析、help 输出、版本检测、升级命令
-  app/        应用编排，组装采样、判定、Web、报表
+  app/        应用编排，组装采样、判定、Text 控制、Web、报表
   adb/        adb shell/pull/process 封装
   parsers/    /proc、top、dumpsys meminfo 纯解析器
   sampling/   进程采样、CPU/PSS sample 构建
   leak/       结构规则 + 最大 Java Heap 水位规则
-  capture/    HPROF dump、pull、本地 manifest
+  capture/    HPROF、simpleperf、Perfetto 录制、pull、本地 manifest
   storage/    CSV、session meta
   web/        本地 HTTP API、WebState、轻量前端
   report/     离线 HTML 报表
@@ -57,6 +57,7 @@ CLI args
 - parser 模块保持纯函数，便于后续加单元测试。
 - leak 模块只关心 sample 和配置，不关心文件、Web 或 adb。
 - capture 模块只负责 HPROF 现场保留，不负责判定。
+- Perfetto 与 simpleperf 的设备进程都由 capture 模块拥有；app/run 退出时必须请求停止，设备端 lease 负责宿主异常消失后的兜底停止与清理。
 - app/run 是唯一编排层，负责生命周期和模块连接。
 
 ## 已废弃规则

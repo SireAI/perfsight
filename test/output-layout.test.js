@@ -21,6 +21,7 @@ test('createOutputLayout organizes artifacts by package and session', () => {
   assert.equal(layout.sessionReportPath, '/tmp/perfsight-data/sessions/com_example_app/20260608_123456/report.html');
   assert.equal(layout.capturesPackageDir, '/tmp/perfsight-data/captures/com_example_app');
   assert.equal(layout.simpleperfPackageDir, '/tmp/perfsight-data/simpleperf/com_example_app');
+  assert.equal(layout.perfettoPackageDir, '/tmp/perfsight-data/perfetto/com_example_app');
   assert.equal(layout.logsPackageDir, '/tmp/perfsight-data/logs/com_example_app');
 });
 
@@ -29,11 +30,13 @@ test('resetPackageArtifacts clears only managed package artifacts', async () => 
   await mkdir(path.join(outputDir, 'sessions', 'com_example_app', 'run1'), { recursive: true });
   await mkdir(path.join(outputDir, 'captures', 'com_example_app', 'dump1'), { recursive: true });
   await mkdir(path.join(outputDir, 'simpleperf', 'com_example_app', 'record1'), { recursive: true });
+  await mkdir(path.join(outputDir, 'perfetto', 'com_example_app', 'trace1'), { recursive: true });
   await mkdir(path.join(outputDir, 'logs', 'com_example_app'), { recursive: true });
   await mkdir(path.join(outputDir, 'sessions', 'com_other_app', 'run2'), { recursive: true });
   await writeFile(path.join(outputDir, 'sessions', 'com_example_app', 'run1', 'samples.csv'), 'x');
   await writeFile(path.join(outputDir, 'captures', 'com_example_app', 'dump1', 'heap.hprof'), 'x');
   await writeFile(path.join(outputDir, 'simpleperf', 'com_example_app', 'record1', 'perf.data'), 'x');
+  await writeFile(path.join(outputDir, 'perfetto', 'com_example_app', 'trace1', 'trace.perfetto-trace'), 'x');
   await writeFile(path.join(outputDir, 'logs', 'com_example_app', '20260608_120000.log'), 'x');
   await writeFile(path.join(outputDir, 'sessions', 'com_other_app', 'run2', 'samples.csv'), 'y');
 
@@ -46,6 +49,7 @@ test('resetPackageArtifacts clears only managed package artifacts', async () => 
   assert.equal(existsSync(path.join(outputDir, 'sessions', 'com_example_app')), false);
   assert.equal(existsSync(path.join(outputDir, 'captures', 'com_example_app')), false);
   assert.equal(existsSync(path.join(outputDir, 'simpleperf', 'com_example_app')), false);
+  assert.equal(existsSync(path.join(outputDir, 'perfetto', 'com_example_app')), false);
   assert.equal(existsSync(path.join(outputDir, 'logs', 'com_example_app')), false);
   assert.equal(existsSync(path.join(outputDir, 'sessions', 'com_other_app', 'run2', 'samples.csv')), true);
 });

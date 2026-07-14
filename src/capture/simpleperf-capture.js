@@ -130,6 +130,7 @@ class SimpleperfCapture {
     this.command = command;
     this.geckoProfileConverter = geckoProfileConverter || null;
     this.activeSession = null;
+    this.leaseTimer = null;
   }
 
   async shell(command, { check = false } = {}) {
@@ -184,8 +185,10 @@ class SimpleperfCapture {
       packageStem,
       mode: launch.plan.mode,
       event: launch.plan.event,
-      remoteScope: launch.plan.remoteScope || 'shell'
+      remoteScope: launch.plan.remoteScope || 'shell',
+      leasePath: `/data/local/tmp/perfsight/${fileStem}.simpleperf.lease`
     };
+    await this.armLease(this.activeSession);
     await this.logger?.info('开始录制 simpleperf CPU profile', {
       package: this.packageName,
       pid,
@@ -222,6 +225,7 @@ class SimpleperfCapture {
     const stoppedAtIso = new Date(stoppedAt * 1000).toISOString();
     let stopError = '';
     try {
+      await this.disarmLease(session);
       await this.logger?.info('准备停止 simpleperf 录制', {
         package: this.packageName,
         pid: session.appPid,
@@ -345,6 +349,7 @@ class SimpleperfCapture {
     const session = this.activeSession;
     if (!session) return;
     this.activeSession = null;
+    await this.disarmLease(session);
     await this.logger?.warn('simpleperf 录制已中止', {
       package: this.packageName,
       pid: session.appPid,
@@ -353,7 +358,13 @@ class SimpleperfCapture {
       event: session.event || '',
       remote_output_path: session.remotePerfData
     });
-    await this.signalRecording(session, 'KILL').catch(() => {});
+    await this.signalRecording(session, 'INT').catch(() => {});
+    if (!(await this.waitForProcessExit(session, 2000).catch(() => false))) {
+      await this.signalRecording(session, 'TERM').catch(() => {});
+    }
+    if (!(await this.waitForProcessExit(session, 1000).catch(() => false))) {
+      await this.signalRecording(session, 'KILL').catch(() => {});
+    }
     await this.removeRemotePerfData(session).catch(() => {});
   }
 
@@ -522,13 +533,11 @@ class SimpleperfCapture {
   }
 
   async isProcessRunning(session) {
-    const output = session?.remoteScope === 'run-as'
-      ? (
-          await this.shell(`ps -A -o PID | grep -w ${session.devicePid} >/dev/null 2>&1; echo $?`, { check: false })
-        ).trim()
-      : (
-          await this.commandForSession(session, `kill -0 ${session.devicePid} >/dev/null 2>&1; echo $?`, { check: false })
-        ).trim();
+    // Some production builds reject kill -0 even for a live shell-owned process.
+    // ps is less privileged and works consistently for both shell and run-as recordings.
+    const output = (
+      await this.shell(`ps -A -o PID 2>/dev/null | grep -w ${session.devicePid} >/dev/null 2>&1; echo $?`, { check: false })
+    ).trim();
     return output.split(/\r?\n/).map((line) => line.trim()).find(Boolean) === '0';
   }
 
@@ -605,6 +614,39 @@ class SimpleperfCapture {
       `rm -f ${quote(session.remotePerfData)} ${quote(sidecarPath)}`,
       { check: false }
     );
+  }
+
+  async armLease(session) {
+    await this.shell('mkdir -p /data/local/tmp/perfsight', { check: false });
+    await this.refreshLease(session);
+    const stopCommand = session.remoteScope === 'run-as'
+      ? `run-as ${quote(this.packageName)} kill -INT ${session.devicePid} 2>/dev/null`
+      : `kill -INT ${session.devicePid} 2>/dev/null`;
+    const forceCommand = session.remoteScope === 'run-as'
+      ? `run-as ${quote(this.packageName)} kill -KILL ${session.devicePid} 2>/dev/null`
+      : `kill -KILL ${session.devicePid} 2>/dev/null`;
+    const cleanupCommand = session.remoteScope === 'run-as'
+      ? `run-as ${quote(this.packageName)} rm -f ${quote(session.remotePerfData)} ${quote(`${session.remotePerfData}_jit_app_cache`)}`
+      : `rm -f ${quote(session.remotePerfData)} ${quote(`${session.remotePerfData}_jit_app_cache`)}`;
+    const alive = `ps -A -o PID 2>/dev/null | grep -w ${session.devicePid} >/dev/null 2>&1`;
+    const script = `deadline=$(( $(date +%s) + 600 )); while true; do now=$(date +%s); last=$(cat ${quote(session.leasePath)} 2>/dev/null || echo 0); if [ "$now" -ge "$deadline" ] || [ $((now-last)) -gt 8 ]; then ${stopCommand}; sleep 3; ${alive} && ${forceCommand}; ${cleanupCommand}; rm -f ${quote(session.leasePath)}; exit 0; fi; sleep 2; done`;
+    const output = await this.shell(`nohup sh -c ${quote(script)} >/dev/null 2>&1 & echo $!`, { check: false });
+    session.watchdogPid = parseDevicePid(output) || 0;
+    this.leaseTimer = setInterval(() => {
+      this.refreshLease(session).catch((error) => this.logger?.warn('simpleperf lease heartbeat failed', { error: String(error?.message || error) }));
+    }, 2000);
+  }
+
+  async refreshLease(session) {
+    if (this.activeSession !== session) return;
+    await this.shell(`date +%s > ${quote(session.leasePath)}`, { check: false });
+  }
+
+  async disarmLease(session) {
+    if (this.leaseTimer) clearInterval(this.leaseTimer);
+    this.leaseTimer = null;
+    if (session.watchdogPid) await this.shell(`kill -TERM ${session.watchdogPid} 2>/dev/null`, { check: false }).catch(() => {});
+    await this.shell(`rm -f ${quote(session.leasePath)}`, { check: false }).catch(() => {});
   }
 
   async localFileSize(filePath) {

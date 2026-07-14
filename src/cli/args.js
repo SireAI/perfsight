@@ -4,7 +4,7 @@ const BOOL_FLAGS = new Set([
   'check-update',
   'force',
   'reset-output-dir',
-  'quiet-samples'
+  'show-samples'
 ]);
 
 const OPTION_DEFAULTS = {
@@ -88,7 +88,9 @@ export function printHelp(output = process.stdout, topic = '') {
   if (normalized === 'text' || normalized === 'cli') {
     output.write(`Usage: perfsight text <package> [options]
 
-Text mode prints live samples in the terminal and writes CSV/session metadata.
+Text mode writes CSV/session metadata and prints capture, dump, error, and lifecycle events.
+In an interactive terminal: T starts/stops Perfetto Trace, C starts/stops CPU recording,
+D captures HPROF when available, H shows status, and Q exits safely.
 
 Examples:
   perfsight text com.example.app
@@ -101,7 +103,7 @@ Text-mode options:
   --pss-interval <sec>                    dumpsys meminfo refresh interval (default: 3)
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
-  --quiet-samples                         Hide periodic sample lines; auto dump events still print
+  --show-samples                          Print periodic CPU/PSS sample lines
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
 
@@ -222,7 +224,7 @@ Common options:
   --pss-interval <sec>                    dumpsys meminfo refresh interval (default: 3)
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
-  --quiet-samples                         Hide periodic sample lines in text mode; auto dump events still print
+  --show-samples                          Print periodic CPU/PSS sample lines in text mode
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
 

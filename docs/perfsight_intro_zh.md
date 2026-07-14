@@ -116,7 +116,7 @@ perfsight text com.example.app --output-dir ./data --reset-output-dir
 如果你希望 `text` 模式更安静，只保留关键事件输出：
 
 ```bash
-perfsight text com.example.app --enable-leak-capture --quiet-samples
+perfsight text com.example.app --enable-leak-capture
 ```
 
 这个模式下：
@@ -135,7 +135,7 @@ npm run web -- com.example.app
 如果要继续向 CLI 转发额外参数，需要使用第二个 `--`：
 
 ```bash
-npm run text -- com.example.app --enable-leak-capture -- --output-dir /tmp/perfsight-output --quiet-samples
+npm run text -- com.example.app --enable-leak-capture -- --output-dir /tmp/perfsight-output
 ```
 
 ## 3. 更多信息详解
@@ -184,7 +184,7 @@ npm run text -- com.example.app --enable-leak-capture -- --output-dir /tmp/perfs
 - `--leak-dump-threshold-mb`
 - `--leak-cooldown-sec`
 
-在 `--quiet-samples` 场景下，如果自动触发 dump，控制台仍会输出关键字：
+默认场景下，如果自动触发 dump，控制台仍会输出关键字。传入 `--show-samples` 后才会额外打印每条周期采样：
 
 - `hprof dumped:`
 - `hprof dump failed:`
@@ -262,5 +262,5 @@ PerfSight 会生成运行日志，用于定位：
 - `docs/npm_architecture.md`
 
 <callout emoji="bulb" background-color="light-blue" border-color="blue">
-如果你的核心诉求是“长期挂着跑、自动留痕、关键时刻自动抓证据”，优先从 `text + --enable-leak-capture + --quiet-samples` 这组开始；如果你的核心诉求是“边观察边操作”，优先从 `web + --enable-leak-capture` 开始。
+如果你的核心诉求是“长期挂着跑、自动留痕、关键时刻自动抓证据”，优先从 `text + --enable-leak-capture` 这组开始；如果需要持续观察每条采样，再加 `--show-samples`。如果你的核心诉求是“边观察边操作”，优先从 `web + --enable-leak-capture` 开始。
 </callout>

@@ -310,6 +310,21 @@ export function renderLivePage() {
       opacity: 1;
       transform: translate(-50%, 0);
     }
+    .mini-head-actions .trace-help .help-tooltip,
+    .mini-head-actions .cpu-profile-help .help-tooltip {
+      left: auto;
+      right: 0;
+      top: calc(100% + 8px);
+      bottom: auto;
+      width: min(340px, calc(100vw - 32px));
+      transform: translate(0, -4px);
+    }
+    .mini-head-actions .trace-help:hover .help-tooltip,
+    .mini-head-actions .trace-help:focus-within .help-tooltip,
+    .mini-head-actions .cpu-profile-help:hover .help-tooltip,
+    .mini-head-actions .cpu-profile-help:focus-within .help-tooltip {
+      transform: translate(0, 0);
+    }
     .help-tooltip-text {
       color: var(--muted);
       font-size: 12px;
@@ -785,10 +800,15 @@ export function renderLivePage() {
               <div class="mini-head-actions">
                 <span class="recording-timer hidden" id="cpuProfileTimer">Recording 00:00</span>
                 <button class="action-button" id="cpuProfileButton" type="button">Start Recording</button>
+                <span class="label-with-help cpu-profile-help"><span class="help-badge" aria-label="About CPU Recording" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>CPU Recording</strong> uses simpleperf to find hot Java and native methods while your app runs. It requires a profileable app or a rooted device. Add <code>&lt;profileable android:shell="true" /&gt;</code> inside <code>&lt;application&gt;</code> to enable it on a normal device.</span></span></span>
+                <span class="recording-timer hidden" id="perfettoTimer">Trace 00:00</span>
+                <button class="action-button" id="perfettoButton" type="button">Start Trace</button>
+                <span class="label-with-help trace-help"><span class="help-badge" aria-label="About Perfetto App Trace" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>Perfetto App Trace</strong> records a timeline of your app and Android. Use it to inspect frame timing and jank, UI rendering, input handling, CPU scheduling, and CPU frequency. Stop the trace to export it and open Perfetto UI.</span></span></span>
               </div>
             </div>
             <canvas id="cpuCanvas"></canvas>
             <div class="capability-hint hidden" id="cpuProfileCapabilityHint"></div>
+            <div class="capability-hint hidden" id="perfettoCapabilityHint"></div>
           </div>
           <div class="mini-chart">
             <div class="mini-head">
@@ -827,6 +847,9 @@ export function renderLivePage() {
         <h2>CPU Recordings</h2>
         <div class="dump-summary" id="cpuProfileSummaryText"></div>
         <div class="dump-list" id="cpuProfileHistoryList"></div>
+        <h2>Perfetto Traces</h2>
+        <div class="dump-summary" id="perfettoSummaryText"></div>
+        <div class="dump-list" id="perfettoHistoryList"></div>
       </div>
     </section>
   </div>
@@ -847,9 +870,12 @@ export function renderLivePage() {
     const connectionBanner = document.getElementById('connectionBanner');
     const noteItem = document.getElementById('noteItem');
     const cpuProfileTimer = document.getElementById('cpuProfileTimer');
+    const perfettoTimer = document.getElementById('perfettoTimer');
     const dumpButtonDefaultText = 'Dump Memory';
     const cpuProfileButtonStartText = 'Start Recording';
     const cpuProfileButtonStopText = 'Stop Recording';
+    const perfettoButtonStartText = 'Start Trace';
+    const perfettoButtonStopText = 'Stop Trace';
 
     let currentPayload = null;
     let currentSamples = [];
@@ -865,6 +891,9 @@ export function renderLivePage() {
     let cpuProfileMessage = '';
     let cpuProfileResultWindow = null;
     let cpuProfileTimerHandle = null;
+    let perfettoInFlight = false;
+    let perfettoPendingAction = '';
+    let perfettoMessage = '';
     let notificationsReady = false;
     let lastSeenDumpKey = null;
     let lastSeenDumpReady = false;
@@ -1466,6 +1495,22 @@ export function renderLivePage() {
       return Boolean(payload && (payload.manual_cpu_profile_enabled || payload.cpu_profile_in_progress));
     }
 
+    function perfettoActionEnabled(payload) {
+      return Boolean(payload && (payload.manual_perfetto_enabled || payload.perfetto_in_progress));
+    }
+
+    function perfettoCapabilitySummary(payload) {
+      if (!payload || payload.manual_perfetto_enabled) return '';
+      return payload.manual_perfetto_reason || 'Perfetto unavailable';
+    }
+
+    function setPerfettoLoading(active) {
+      perfettoInFlight = active;
+      const button = document.getElementById('perfettoButton');
+      button.textContent = active ? 'Loading...' : (currentPayload && currentPayload.perfetto_in_progress ? perfettoButtonStopText : perfettoButtonStartText);
+      button.disabled = active || !perfettoActionEnabled(currentPayload);
+    }
+
     function setCpuProfileLoading(active) {
       cpuProfileInFlight = active;
       const button = document.getElementById('cpuProfileButton');
@@ -1495,9 +1540,21 @@ export function renderLivePage() {
       cpuProfileTimer.classList.remove('hidden');
     }
 
+    function refreshPerfettoTimer() {
+      const startedAt = currentPayload && currentPayload.perfetto_in_progress_started_at;
+      if (!(currentPayload && currentPayload.perfetto_in_progress && startedAt)) {
+        perfettoTimer.textContent = 'Trace 00:00';
+        perfettoTimer.classList.add('hidden');
+        return;
+      }
+      const elapsedSec = (Date.now() - new Date(startedAt).getTime()) / 1000;
+      perfettoTimer.textContent = 'Trace ' + formatElapsedDuration(elapsedSec);
+      perfettoTimer.classList.remove('hidden');
+    }
+
     function ensureCpuProfileTimerLoop() {
       if (cpuProfileTimerHandle !== null) return;
-      cpuProfileTimerHandle = window.setInterval(refreshCpuProfileTimer, 500);
+      cpuProfileTimerHandle = window.setInterval(function () { refreshCpuProfileTimer(); refreshPerfettoTimer(); }, 500);
     }
 
     function syncCpuProfileLoadingFromPayload(payload) {
@@ -1513,6 +1570,50 @@ export function renderLivePage() {
       }
       if (cpuProfileInFlight) return;
       setCpuProfileLoading(false);
+    }
+
+    function syncPerfettoLoadingFromPayload(payload) {
+      if (perfettoPendingAction === 'start' && payload && payload.perfetto_in_progress) {
+        perfettoPendingAction = '';
+        setPerfettoLoading(false);
+        return;
+      }
+      if (perfettoPendingAction === 'stop' && payload && !payload.perfetto_in_progress) {
+        perfettoPendingAction = '';
+        setPerfettoLoading(false);
+        return;
+      }
+      if (!perfettoInFlight) setPerfettoLoading(false);
+    }
+
+    function openPerfettoWindow() {
+      try { return window.open('https://ui.perfetto.dev', '_blank'); } catch { return null; }
+    }
+
+    async function openPerfettoTrace(traceUrl, traceName, popup) {
+      const target = popup && !popup.closed ? popup : openPerfettoWindow();
+      if (!target) return false;
+      const response = await fetch(traceUrl, { cache: 'no-store' });
+      if (!response.ok) throw new Error('trace download failed');
+      const buffer = await response.arrayBuffer();
+      const origin = 'https://ui.perfetto.dev';
+      return await new Promise(function (resolve) {
+        const timeout = window.setTimeout(function () { window.removeEventListener('message', onMessage); resolve(false); }, 10000);
+        function onMessage(event) {
+          if (event.origin !== origin || event.data !== 'PONG') return;
+          window.clearTimeout(timeout);
+          window.removeEventListener('message', onMessage);
+          target.postMessage({ perfetto: { buffer: buffer, title: traceName, fileName: traceName } }, origin, [buffer]);
+          try { target.opener = null; } catch {}
+          resolve(true);
+        }
+        window.addEventListener('message', onMessage);
+        const ping = window.setInterval(function () {
+          if (target.closed) { window.clearInterval(ping); return; }
+          target.postMessage('PING', origin);
+        }, 200);
+        window.setTimeout(function () { window.clearInterval(ping); }, 10000);
+      });
     }
 
     function syncDumpLoadingFromPayload(payload) {
@@ -1677,6 +1778,26 @@ export function renderLivePage() {
       }).join('');
     }
 
+    function renderPerfettoHistory(history, exportDir) {
+      const entries = history || [];
+      const summary = document.getElementById('perfettoSummaryText');
+      summary.textContent = entries.length ? 'Total ' + entries.length : (exportDir ? compactPath(exportDir) : 'No traces yet');
+      const list = document.getElementById('perfettoHistoryList');
+      if (!entries.length) {
+        list.innerHTML = '<div class="dump-entry"><div class="dump-entry-sub">No traces yet</div></div>';
+        return;
+      }
+      list.innerHTML = entries.map(function (entry) {
+        const duration = entry.duration_sec === null || entry.duration_sec === undefined ? '-' : Number(entry.duration_sec).toFixed(1) + 's';
+        const text = 'PID ' + (entry.pid || '-') + ' · ' + duration + ' · ' + (entry.trace_name || basename(entry.trace_path));
+        return '<div class="dump-entry">' +
+          '<div class="dump-entry-head"><span>' + formatClock(entry.timestamp || entry.timestamp_iso) + '</span><span class="dump-tag">trace</span></div>' +
+          '<div class="dump-entry-sub compact" title="' + escapeHtml(text) + '">' + escapeHtml(compactMiddle(text, 16, 18)) + '</div>' +
+          '<div class="dump-actions"><button class="dump-link" type="button" data-perfetto-url="' + escapeHtml(entry.trace_download_url) + '" data-perfetto-name="' + escapeHtml(entry.trace_name || 'trace.perfetto-trace') + '">Open</button><a class="dump-link" href="' + entry.trace_download_url + '" download>Trace</a><a class="dump-link" href="' + entry.config_download_url + '" download>Config</a></div>' +
+          '</div>';
+      }).join('');
+    }
+
     function updateDetails() {
       const samples = currentVisibleSamples;
       const focusIndex = hoverSampleIndex === null ? samples.length - 1 : Math.min(hoverSampleIndex, samples.length - 1);
@@ -1693,6 +1814,10 @@ export function renderLivePage() {
         currentPayload ? currentPayload.cpu_profile_history : [],
         currentPayload ? currentPayload.cpu_profile_export_dir : ''
       );
+      renderPerfettoHistory(
+        currentPayload ? currentPayload.perfetto_history : [],
+        currentPayload ? currentPayload.perfetto_export_dir : ''
+      );
       setText('leakText', focusSample ? focusSample.leak_status : '-');
       setText('activitiesText', focusSample && focusSample.activities !== null && focusSample.activities !== undefined ? focusSample.activities : '-');
       setText('viewRootText', focusSample && focusSample.view_root_impl !== null && focusSample.view_root_impl !== undefined ? focusSample.view_root_impl : '-');
@@ -1703,6 +1828,7 @@ export function renderLivePage() {
       currentSamples = payload && Array.isArray(payload.samples) ? payload.samples : [];
       syncDumpLoadingFromPayload(payload);
       syncCpuProfileLoadingFromPayload(payload);
+      syncPerfettoLoadingFromPayload(payload);
       updateConnectionBanner(payload);
       const latest = payload ? payload.latest : null;
       const deviceInfo = payload && payload.device_info ? payload.device_info : {};
@@ -1720,7 +1846,11 @@ export function renderLivePage() {
       const cpuProfileButton = document.getElementById('cpuProfileButton');
       cpuProfileButton.disabled = !cpuProfileActionEnabled(payload) || cpuProfileInFlight;
       cpuProfileButton.textContent = payload && payload.cpu_profile_in_progress ? cpuProfileButtonStopText : cpuProfileButtonStartText;
+      const perfettoButton = document.getElementById('perfettoButton');
+      perfettoButton.disabled = !perfettoActionEnabled(payload) || perfettoInFlight;
+      perfettoButton.textContent = payload && payload.perfetto_in_progress ? perfettoButtonStopText : perfettoButtonStartText;
       refreshCpuProfileTimer();
+      refreshPerfettoTimer();
       const capabilityHint = dumpCapabilitySummary(payload);
       dumpCapabilityHint.textContent = capabilityHint;
       dumpCapabilityHint.classList.toggle('hidden', !capabilityHint);
@@ -1728,9 +1858,14 @@ export function renderLivePage() {
       const cpuProfileReason = cpuProfileCapabilitySummary(payload);
       cpuProfileHint.textContent = cpuProfileReason;
       cpuProfileHint.classList.toggle('hidden', !cpuProfileReason);
+      const perfettoHint = document.getElementById('perfettoCapabilityHint');
+      const perfettoReason = perfettoCapabilitySummary(payload);
+      perfettoHint.textContent = perfettoReason;
+      perfettoHint.classList.toggle('hidden', !perfettoReason);
       if (payload && payload.connection_status === 'disconnected') {
         manualDumpButton.disabled = true;
         cpuProfileButton.disabled = true;
+        perfettoButton.disabled = true;
         setText('statusText', 'disconnected');
         setText('lastTs', '-');
         setText('pidText', '-');
@@ -1875,6 +2010,36 @@ export function renderLivePage() {
       }
     }
 
+    async function triggerPerfetto() {
+      const button = document.getElementById('perfettoButton');
+      if (button.disabled) return;
+      const stopping = Boolean(currentPayload && currentPayload.perfetto_in_progress);
+      const popup = stopping ? openPerfettoWindow() : null;
+      perfettoPendingAction = stopping ? 'stop' : 'start';
+      setPerfettoLoading(true);
+      try {
+        const response = await fetch(stopping ? '/api/perfetto/stop' : '/api/perfetto/start', { method: 'POST', cache: 'no-store' });
+        const payload = await response.json();
+        if (!response.ok || !payload.ok) throw new Error(payload.error || 'Perfetto recording failed');
+        if (stopping) {
+          perfettoMessage = 'Perfetto trace ready';
+          await poll(true);
+          const opened = await openPerfettoTrace(payload.capture.trace_download_url, payload.capture.trace_name, popup);
+          if (!opened) perfettoMessage = 'Perfetto trace ready; use Open in trace history';
+        } else {
+          perfettoMessage = 'Perfetto recording started';
+          await poll(true);
+        }
+      } catch (error) {
+        perfettoPendingAction = '';
+        perfettoMessage = 'Perfetto failed: ' + String(error);
+        if (popup && !popup.closed) popup.close();
+      } finally {
+        if (!perfettoPendingAction) setPerfettoLoading(false);
+        cpuChartLabel.textContent = perfettoMessage || cpuChartLabel.textContent;
+      }
+    }
+
     function isoToUnix(value) {
       if (!value) return 0;
       const time = new Date(value).getTime();
@@ -1929,6 +2094,12 @@ export function renderLivePage() {
     });
     manualDumpButton.addEventListener('click', triggerManualDump);
     document.getElementById('cpuProfileButton').addEventListener('click', triggerCpuProfile);
+    document.getElementById('perfettoButton').addEventListener('click', triggerPerfetto);
+    document.getElementById('perfettoHistoryList').addEventListener('click', function (event) {
+      const button = event.target.closest('[data-perfetto-url]');
+      if (!button) return;
+      openPerfettoTrace(button.dataset.perfettoUrl, button.dataset.perfettoName || 'trace.perfetto-trace').catch(function () {});
+    });
     clearLegacyServiceWorkers();
     ensureNotificationPermission();
     ensureCpuProfileTimerLoop();

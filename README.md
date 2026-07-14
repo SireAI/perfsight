@@ -43,11 +43,13 @@ Start from a clean artifact set for the current package:
 perfsight text com.mi.car.mobile --output-dir ./data --reset-output-dir
 ```
 
-Run text mode without periodic sample lines while still printing automatic dump events:
+Show periodic CPU/PSS sample lines in text mode:
 
 ```bash
-perfsight text com.mi.car.mobile --enable-leak-capture --quiet-samples
+perfsight text com.mi.car.mobile --enable-leak-capture --show-samples
 ```
+
+When text mode runs in an interactive terminal, press `T` to start/stop a Perfetto trace, `C` for a CPU profile, `D` for a manual HPROF dump, `H` for status, or `Q` to stop safely. These controls are disabled for redirected output and CI runs.
 
 ### Common Commands
 
@@ -78,12 +80,13 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
     report.html
   captures/<package>/
   simpleperf/<package>/
+  perfetto/<package>/
   logs/<package>/
 ```
 
-`--reset-output-dir` clears the current package's existing `sessions`, `captures`, `simpleperf`, and `logs` artifacts before a new run.
+`--reset-output-dir` clears the current package's existing `sessions`, `captures`, `simpleperf`, `perfetto`, and `logs` artifacts before a new run.
 
-`--quiet-samples` is useful in text mode when you want a quieter console and only care about startup, errors, and automatic dump events.
+Text mode is quiet by default and prints startup, capture, dump, error, and exit events. Use `--show-samples` when you also want each periodic CPU/PSS sample line.
 
 ## Web UI Features
 
@@ -91,11 +94,13 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
 - live Total PSS and composition chart
 - manual `Dump Memory`
 - manual simpleperf `Start Recording` / `Stop Recording`
+- manual Perfetto `Start Trace` / `Stop Trace` for app responsiveness timelines
 - automatic leak-triggered dump capture
 - reconnect-aware device state
 
 On macOS, PerfSight bundles the simpleperf Gecko conversion runtime used to open CPU recordings in Firefox Profiler. Other hosts fall back to a local Android NDK simpleperf install when available.
 For debuggable/profileable apps on restricted user builds, PerfSight prefers `run-as <package> simpleperf record -p <pid> -e task-clock:u -f 99 -g`, then exports the app-private `perf.data` through `adb exec-out` for local Gecko profile conversion.
+Perfetto uses the device-provided binary and records target-app trace markers, scheduling, CPU frequency, UI, graphics, input, and Android 12+ frame timing. Active CPU and Perfetto recordings are stopped when PerfSight exits or loses its adb connection; a short device-side lease also stops and cleans abandoned recordings after host loss. Interrupted recordings are not recovered in a later run.
 
 ## More Docs
 

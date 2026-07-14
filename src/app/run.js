@@ -4,6 +4,8 @@ import { AdbClient, AdbError } from '../adb/adb-client.js';
 import { HprofCapture } from '../capture/hprof-capture.js';
 import { createDumpHookRunner } from '../capture/dump-hook.js';
 import { createSimpleperfCapture } from '../capture/simpleperf-capture.js';
+import { createPerfettoCapture } from '../capture/perfetto-capture.js';
+import { createTextControls, printTextControls } from './text-controls.js';
 import { sleep, timestampStamp } from '../core/time.js';
 import { buildLeakConfig, LeakJudge } from '../leak/leak-judge.js';
 import { exportReport } from '../report/report-html.js';
@@ -39,6 +41,9 @@ export async function run({ packageName, options }) {
   const adb = new AdbClient({ serial: options.serial });
   let writer = null;
   let server = null;
+  let textControls = null;
+  let simpleperfCapture = null;
+  let perfettoCapture = null;
   const stop = createStopSignal();
   try {
     await logger.info('开始启动 PerfSight', {
@@ -95,7 +100,7 @@ export async function run({ packageName, options }) {
     const sampleStore = new SampleStore(Number(options['history-size']));
     const leakJudge = leakConfig.enabled ? new LeakJudge(leakConfig) : null;
     let capabilities = await adb.packageCapabilities(packageName);
-    let simpleperfCapture = options.mode === 'web'
+    simpleperfCapture = options.mode === 'web' || options.mode === 'text'
       ? await createOptionalSimpleperfCapture({
           adb,
           packageName,
@@ -104,6 +109,9 @@ export async function run({ packageName, options }) {
           useRoot: !capabilities.profileable && capabilities.rooted,
           preferAppProfile: capabilities.profileable
         })
+      : null;
+    perfettoCapture = options.mode === 'web' || options.mode === 'text'
+      ? await createOptionalPerfettoCapture({ adb, packageName, outputDir, logger, deviceInfo })
       : null;
     let capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
     const webState = options.mode === 'web'
@@ -121,13 +129,16 @@ export async function run({ packageName, options }) {
           logger,
           dumpHook,
           simpleperfCapture,
+          perfettoCapture,
           webBaseUrl: webUrlBase(options),
-          cpuProfileExportDir
+          cpuProfileExportDir,
+          perfettoExportDir: layout.perfettoPackageDir
         })
       : null;
     let activeDeviceIdentity = deviceIdentity(deviceInfo);
     let connectionStatus = 'connected';
     let webUrl = '';
+    let latestSample = null;
 
     if (options.mode === 'web') {
       server = await startWebServer({
@@ -152,6 +163,16 @@ export async function run({ packageName, options }) {
     let prev = await collector.snapshot();
     webState?.setConnectionState('connected');
     await logger.info('首次采样快照已建立');
+    if (options.mode === 'text') {
+      textControls = createTextControls({
+        onTrace: () => toggleTextPerfetto({ perfettoCapture, latestSample, output: process.stdout }),
+        onCpuProfile: () => toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output: process.stdout }),
+        onDump: () => triggerTextDump({ capture, latestSample, dumpHook, output: process.stdout }),
+        onHelp: () => printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, capabilities, output: process.stdout }),
+        onQuit: () => stop.requestStop()
+      });
+      if (textControls.enabled) printTextControls();
+    }
     while (!stop.stopped) {
       try {
         await sleep(Math.max(50, Number(options.interval) * 1000));
@@ -173,7 +194,7 @@ export async function run({ packageName, options }) {
           javaHeapMaxMb = await resolveJavaHeapMaxMb(adb, options);
           leakConfig = buildLeakConfig(options, javaHeapMaxMb);
           capabilities = await adb.packageCapabilities(packageName);
-          simpleperfCapture = options.mode === 'web'
+          simpleperfCapture = options.mode === 'web' || options.mode === 'text'
             ? await createOptionalSimpleperfCapture({
                 adb,
                 packageName,
@@ -183,6 +204,9 @@ export async function run({ packageName, options }) {
                 preferAppProfile: capabilities.profileable
               })
             : null;
+          perfettoCapture = options.mode === 'web' || options.mode === 'text'
+            ? await createOptionalPerfettoCapture({ adb, packageName, outputDir, logger, deviceInfo })
+            : null;
           capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
           webState?.updateRuntime({
             capture,
@@ -191,7 +215,9 @@ export async function run({ packageName, options }) {
             deviceInfo,
             appMaxJavaHeapMb: javaHeapMaxMb,
             simpleperfCapture,
-            cpuProfileExportDir
+            perfettoCapture,
+            cpuProfileExportDir,
+            perfettoExportDir: layout.perfettoPackageDir
           });
           connectionStatus = 'connected';
           webState?.setConnectionState('connected', deviceChanged ? '已切换到另一台设备' : '设备已重新连接，采样已恢复');
@@ -210,6 +236,7 @@ export async function run({ packageName, options }) {
         }
         await writer.write(sample);
         sampleStore.add(sample);
+        latestSample = sample;
         webState?.recordDumpFromSample(sample);
         if (sample.note) {
           await logger.info('采样备注', {
@@ -226,6 +253,9 @@ export async function run({ packageName, options }) {
         prev = curr;
       } catch (error) {
         if (AdbClient.isDeviceUnavailableError(error)) {
+          await stopActiveRecordings({ simpleperfCapture, perfettoCapture, logger });
+          simpleperfCapture = null;
+          perfettoCapture = null;
           collector.resetRuntimeCache();
           connectionStatus = 'disconnected';
           await logger.warn('检测到 adb 连接断开，进入等待重连状态', {
@@ -262,6 +292,8 @@ export async function run({ packageName, options }) {
     }
     throw error;
   } finally {
+    await stopActiveRecordings({ simpleperfCapture, perfettoCapture, logger });
+    textControls?.dispose();
     if (server) await new Promise((resolve) => server.close(resolve));
     if (writer) await writer.close();
     stop.dispose();
@@ -371,8 +403,7 @@ function printSample(sample) {
 }
 
 function shouldPrintTextSample(sample, options) {
-  if (!options['quiet-samples']) return true;
-  return isAutoDumpEventSample(sample);
+  return Boolean(options['show-samples']) || isAutoDumpEventSample(sample);
 }
 
 function isAutoDumpEventSample(sample) {
@@ -397,11 +428,66 @@ function createStopSignal() {
     get stopped() {
       return state.stopped;
     },
+    requestStop() {
+      handler();
+    },
     dispose() {
       process.off('SIGINT', handler);
       process.off('SIGTERM', handler);
     }
   };
+}
+
+async function toggleTextPerfetto({ perfettoCapture, latestSample, output }) {
+  if (!perfettoCapture) throw new Error('Perfetto is not available on this device');
+  if (perfettoCapture.currentSession?.()) {
+    output.write('[trace] stopping...\n');
+    const result = await perfettoCapture.stop();
+    output.write(`[trace] saved ${result.traceSizeBytes} bytes ${result.tracePath}\n`);
+    return;
+  }
+  if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
+  const started = await perfettoCapture.start(latestSample);
+  output.write(`[trace] started pid=${started.pid} preset=app-responsiveness\n`);
+}
+
+async function toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output }) {
+  if (!simpleperfCapture) throw new Error('simpleperf is not available on this device');
+  if (!capabilities?.profileable && !capabilities?.rooted) {
+    throw new Error('CPU recording requires a profileable app or rooted device');
+  }
+  if (simpleperfCapture.currentSession?.()) {
+    output.write('[cpu] stopping...\n');
+    const result = await simpleperfCapture.stop();
+    output.write(`[cpu] saved ${result.perfDataPath}\n`);
+    return;
+  }
+  if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
+  const started = await simpleperfCapture.start(latestSample);
+  output.write(`[cpu] started pid=${started.pid} event=${started.event}\n`);
+}
+
+async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
+  if (!capture) throw new Error('manual dump is unavailable; enable leak capture and use a debuggable or rooted device');
+  if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
+  output.write('[dump] capturing HPROF...\n');
+  const result = await capture.capture(latestSample, ['manual-trigger'], 'manual');
+  await runDumpHook(dumpHook, {
+    event: 'dump_completed',
+    status: 'completed',
+    sample: latestSample,
+    dumpType: 'manual',
+    result,
+    reasons: ['manual-trigger']
+  });
+  output.write(`[dump] saved ${result.hprofPath}\n`);
+}
+
+function printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, capabilities, output }) {
+  output.write(`Trace: ${perfettoCapture?.currentSession?.() ? 'recording' : perfettoCapture ? 'ready' : 'unavailable'}\n`);
+  output.write(`CPU: ${simpleperfCapture?.currentSession?.() ? 'recording' : capabilities?.profileable || capabilities?.rooted ? 'ready' : 'unavailable'}\n`);
+  output.write(`Dump: ${capture ? 'ready' : 'unavailable'}\n`);
+  printTextControls(output);
 }
 
 async function openBrowser(url) {
@@ -461,6 +547,27 @@ async function createOptionalSimpleperfCapture({ adb, packageName, outputDir, lo
     });
     return null;
   }
+}
+
+async function createOptionalPerfettoCapture({ adb, packageName, outputDir, logger, deviceInfo }) {
+  try {
+    const sdk = Number(String(deviceInfo?.android || '').match(/API\s+(\d+)/)?.[1] || 0);
+    return await createPerfettoCapture({ adb, packageName, outputDir, logger, androidSdk: sdk });
+  } catch (error) {
+    await logger?.warn('Perfetto recording unavailable', { error: String(error?.message || error) });
+    return null;
+  }
+}
+
+async function stopActiveRecordings({ simpleperfCapture, perfettoCapture, logger }) {
+  const captures = [simpleperfCapture, perfettoCapture].filter(Boolean);
+  await Promise.all(captures.map(async (capture) => {
+    try {
+      await capture.abort?.();
+    } catch (error) {
+      await logger?.warn('Active recording cleanup failed during shutdown', { error: String(error?.message || error) });
+    }
+  }));
 }
 
 function webUrlBase(options) {

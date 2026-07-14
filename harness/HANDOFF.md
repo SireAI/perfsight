@@ -20,6 +20,9 @@
 - this harness was added to guide future AI-driven work
 - simpleperf recording for profileable apps now prefers `run-as` + `simpleperf record -p <pid>` with `task-clock:u`
 - app-private `perf.data` export now uses `adb exec-out run-as ... base64` decoding locally, which restored valid Gecko profile generation on `2210132C / Android 16 / user`
+- Web mode now includes device-native Perfetto App Trace recording. It writes target-app responsiveness traces under `perfetto/<package>/`, opens them in Perfetto UI, and uses a device lease plus shutdown cleanup to avoid abandoned recordings.
+- Text mode exposes the same manual capture lifecycle from an interactive terminal with `T/C/D/H/Q`; redirected output and CI remain non-interactive.
+- Manual device validation on `Xiaomi 2410DPN6CC / Android 16 / API 36` confirmed Perfetto Start -> Stop: the Web API entered recording state, exported a 38 MB trace, and removed the device-side temporary trace.
 
 ## Open Work
 
@@ -31,7 +34,7 @@
 
 ## Current Risks
 
-- Node implementation has passed syntax/unit/package checks but has not yet been device-validated in this harness
+- Perfetto Start -> Stop has device validation; broader long-running text/Web sampling and HPROF capture coverage still needs device validation
 - Android `dumpsys meminfo` formatting can vary across OS/device versions
 - HPROF capture availability depends on debuggable/root capability
 - Web UI is intentionally lightweight and may need UX hardening after real use

@@ -17,8 +17,10 @@ export class WebState {
     logger,
     dumpHook,
     simpleperfCapture,
+    perfettoCapture,
     webBaseUrl,
-    cpuProfileExportDir
+    cpuProfileExportDir,
+    perfettoExportDir
   }) {
     this.packageName = packageName;
     this.intervalSec = intervalSec;
@@ -33,8 +35,10 @@ export class WebState {
     this.logger = logger || null;
     this.dumpHook = dumpHook || null;
     this.simpleperfCapture = simpleperfCapture || null;
+    this.perfettoCapture = perfettoCapture || null;
     this.webBaseUrl = webBaseUrl || '';
     this.cpuProfileExportDir = cpuProfileExportDir || '';
+    this.perfettoExportDir = perfettoExportDir || '';
     this.startedAt = new Date().toISOString();
     this.connectionStatus = 'connected';
     this.connectionNote = '';
@@ -50,6 +54,12 @@ export class WebState {
     this.cpuProfileInProgressStartedAt = '';
     this.cpuProfileInProgressPid = null;
     this.cpuProfileActiveSample = null;
+    this.perfettoHistory = [];
+    this.nextPerfettoId = 1;
+    this.perfettoInProgress = false;
+    this.perfettoInProgressMessage = '';
+    this.perfettoInProgressStartedAt = '';
+    this.perfettoActiveSample = null;
   }
 
   payload() {
@@ -66,6 +76,8 @@ export class WebState {
       manual_dump_reason: this.dumpReason,
       manual_cpu_profile_enabled: Boolean(this.simpleperfCapture) && Boolean(this.capabilities.profileable || this.capabilities.rooted),
       manual_cpu_profile_reason: this.resolveCpuProfileReason(),
+      manual_perfetto_enabled: Boolean(this.perfettoCapture),
+      manual_perfetto_reason: this.resolvePerfettoReason(),
       debuggable: Boolean(this.capabilities.debuggable),
       profileable: Boolean(this.capabilities.profileable),
       rooted: Boolean(this.capabilities.rooted),
@@ -81,10 +93,16 @@ export class WebState {
       cpu_profile_in_progress_started_at: this.cpuProfileInProgressStartedAt,
       cpu_profile_in_progress_pid: this.cpuProfileInProgressPid,
       cpu_profile_export_dir: this.cpuProfileExportDir,
+      perfetto_in_progress: this.perfettoInProgress,
+      perfetto_in_progress_message: this.perfettoInProgressMessage,
+      perfetto_in_progress_started_at: this.perfettoInProgressStartedAt,
+      perfetto_export_dir: this.perfettoExportDir,
       dump_history: [...this.dumpHistory].reverse(),
       last_dump_event: this.dumpHistory.at(-1) || null,
       cpu_profile_history: [...this.cpuProfileHistory].reverse(),
-      last_cpu_profile_event: this.cpuProfileHistory.at(-1) || null
+      last_cpu_profile_event: this.cpuProfileHistory.at(-1) || null,
+      perfetto_history: [...this.perfettoHistory].reverse(),
+      last_perfetto_event: this.perfettoHistory.at(-1) || null
     };
   }
 
@@ -240,6 +258,71 @@ export class WebState {
     }
   }
 
+  async startPerfetto() {
+    if (!this.perfettoCapture) throw new Error(this.resolvePerfettoReason());
+    if (this.perfettoInProgress) throw new Error('Perfetto recording already in progress');
+    const sample = this.sampleStore.latest();
+    if (!sample || sample.pids.length === 0) throw new Error('no running main process available');
+    this.perfettoInProgress = true;
+    this.perfettoInProgressMessage = 'Perfetto recording in progress';
+    this.perfettoInProgressStartedAt = sample.timestampIso;
+    this.perfettoActiveSample = { timestamp: sample.timestamp, timestampIso: sample.timestampIso, package: sample.package, pids: [...sample.pids] };
+    try {
+      return await this.perfettoCapture.start(sample);
+    } catch (error) {
+      this.clearPerfettoProgress();
+      throw error;
+    }
+  }
+
+  async stopPerfetto() {
+    if (!this.perfettoCapture || !this.perfettoInProgress) throw new Error('no Perfetto recording in progress');
+    const sample = this.perfettoActiveSample;
+    this.perfettoInProgressMessage = 'finalizing Perfetto trace';
+    try {
+      const result = await this.perfettoCapture.stop();
+      return this.recordPerfetto(sample, result);
+    } finally {
+      this.clearPerfettoProgress();
+    }
+  }
+
+  recordPerfetto(sample, result) {
+    const id = this.nextPerfettoId++;
+    const event = {
+      id,
+      timestamp: result.startedAt ?? sample?.timestamp ?? 0,
+      timestamp_iso: result.startedAtIso || sample?.timestampIso || '',
+      started_at_iso: result.startedAtIso || sample?.timestampIso || '',
+      ended_at_iso: result.stoppedAtIso || '',
+      package: sample?.package || this.packageName,
+      pid: result.pid || sample?.pids?.[0] || null,
+      duration_sec: result.durationSec,
+      trace_path: result.tracePath,
+      trace_name: path.basename(result.tracePath),
+      config_path: result.configPath,
+      manifest_path: result.manifestPath,
+      frame_timeline_enabled: Boolean(result.frameTimelineEnabled),
+      trace_download_url: `/downloads/perfetto/${id}/trace`,
+      config_download_url: `/downloads/perfetto/${id}/config`,
+      manifest_download_url: `/downloads/perfetto/${id}/manifest`
+    };
+    this.perfettoHistory.push(event);
+    void this.logger?.info('Perfetto trace registered', { package: event.package, trace_path: event.trace_path, duration_sec: event.duration_sec });
+    return event;
+  }
+
+  findPerfetto(id) {
+    return this.perfettoHistory.find((event) => event.id === id) || null;
+  }
+
+  clearPerfettoProgress() {
+    this.perfettoInProgress = false;
+    this.perfettoInProgressMessage = '';
+    this.perfettoInProgressStartedAt = '';
+    this.perfettoActiveSample = null;
+  }
+
   recordCpuProfile(sample, result) {
     const cpuProfileId = this.nextCpuProfileId++;
     const perfDataDownloadUrl = `/downloads/cpu-profile/${cpuProfileId}/perf-data`;
@@ -305,7 +388,7 @@ export class WebState {
     }
   }
 
-  updateRuntime({ capture, dumpReason, capabilities, deviceInfo, appMaxJavaHeapMb, simpleperfCapture, cpuProfileExportDir }) {
+  updateRuntime({ capture, dumpReason, capabilities, deviceInfo, appMaxJavaHeapMb, simpleperfCapture, perfettoCapture, cpuProfileExportDir, perfettoExportDir }) {
     this.capture = capture;
     this.dumpReason = dumpReason;
     this.capabilities = capabilities;
@@ -314,9 +397,11 @@ export class WebState {
     if (simpleperfCapture !== undefined) {
       this.simpleperfCapture = simpleperfCapture;
     }
+    if (perfettoCapture !== undefined) this.perfettoCapture = perfettoCapture;
     if (cpuProfileExportDir !== undefined) {
       this.cpuProfileExportDir = cpuProfileExportDir || '';
     }
+    if (perfettoExportDir !== undefined) this.perfettoExportDir = perfettoExportDir || '';
     if (this.logger) {
       void this.logger.info('运行时能力已刷新', {
         debuggable: Boolean(capabilities?.debuggable),
@@ -338,6 +423,10 @@ export class WebState {
     return 'app is not profileable and device is not rooted for CPU recording';
   }
 
+  resolvePerfettoReason() {
+    return this.perfettoCapture ? '' : 'Perfetto is not available on this device';
+  }
+
   resetForDeviceChange(note = '') {
     this.sampleStore.clear();
     this.dumpHistory = [];
@@ -349,6 +438,8 @@ export class WebState {
     this.cpuProfileInProgressStartedAt = '';
     this.cpuProfileInProgressPid = null;
     this.cpuProfileActiveSample = null;
+    this.clearPerfettoProgress();
+    this.perfettoHistory = [];
     this.connectionNote = note;
     if (this.logger) {
       void this.logger.warn('检测到设备切换，已重置会话缓存', {
