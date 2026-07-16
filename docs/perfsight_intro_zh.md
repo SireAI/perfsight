@@ -14,6 +14,7 @@ PerfSight 是一个基于 `adb` 的 Android 本地性能观测工具，适合以
 - 内存上涨趋势排查
 - 泄漏怀疑场景定位
 - CPU 热点录制与回放分析
+- Perfetto 帧率、渲染与调度 Trace 录制
 - 自动化巡检过程中的性能留痕
 
 它不是替代 Android Studio 的全量分析平台，而是更偏向“持续跑、持续看、持续留证据”的轻量哨兵工具。
@@ -138,6 +139,19 @@ npm run web -- com.example.app
 npm run text -- com.example.app --enable-leak-capture -- --output-dir /tmp/perfsight-output
 ```
 
+### 2.7 自动化抓取一次产物
+
+自动化脚本使用 `--capture` 选择一种能力。PerfSight 等待应用进程可用，完成抓取后自动退出：
+
+```bash
+perfsight text com.example.app --capture memory --output-dir ./artifacts
+perfsight text com.example.app --capture cpu --duration 30 --output-dir ./artifacts
+perfsight text com.example.app --capture trace --duration 15 --output-dir ./artifacts
+```
+
+`memory` 导出 HPROF，需要 debuggable 应用或 root；`cpu` 导出 simpleperf 录制，需要 profileable 应用或 root；`trace` 使用设备自带 Perfetto 录制帧率、渲染、输入和调度时间线。CPU 与 Trace 默认录制 30 秒。
+`--capture` 是一次性抓取，不能与 `--enable-leak-capture` 同时使用。
+
 ## 3. 更多信息详解
 
 ### 3.1 两种模式分别适合什么
@@ -201,13 +215,14 @@ PerfSight 会把产物按包和 session 组织起来：
     report.html
   captures/<package>/
   simpleperf/<package>/
+  perfetto/<package>/
   logs/<package>/
 ```
 
 这套结构的好处是：
 
 - 单次运行的主产物集中在一个 session 目录
-- HPROF 和 simpleperf 结果单独归档
+- HPROF、simpleperf 和 Perfetto Trace 结果单独归档
 - 运行日志按包隔离
 - 后续查问题时更容易定位“这一次跑”的完整证据
 

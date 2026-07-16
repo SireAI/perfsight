@@ -21,7 +21,8 @@ const OPTION_DEFAULTS = {
   'leak-cooldown-sec': 900,
   'leak-max-dumps-per-pid': 2,
   'leak-max-dumps-per-session': 3,
-  'leak-dump-dir': 'captures'
+  'leak-dump-dir': 'captures',
+  duration: 30
 };
 
 const NUMBER_OPTIONS = new Set([
@@ -35,7 +36,8 @@ const NUMBER_OPTIONS = new Set([
   'leak-dump-threshold-mb',
   'leak-cooldown-sec',
   'leak-max-dumps-per-pid',
-  'leak-max-dumps-per-session'
+  'leak-max-dumps-per-session',
+  'duration'
 ]);
 
 export function parseArgs(argv) {
@@ -95,6 +97,9 @@ D captures HPROF when available, H shows status, and Q exits safely.
 Examples:
   perfsight text com.example.app
   perfsight text com.example.app --enable-leak-capture
+  perfsight text com.example.app --capture memory
+  perfsight text com.example.app --capture cpu --duration 30
+  perfsight text com.example.app --capture trace --duration 15
   perfsight text com.example.app --interval 1
   perfsight text com.example.app --serial emulator-5554
 
@@ -104,6 +109,8 @@ Text-mode options:
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
   --show-samples                          Print periodic CPU/PSS sample lines
+  --capture <memory|cpu|trace>             Capture once, then exit for automation
+  --duration <sec>                         CPU or trace recording duration (default: 30)
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
 
@@ -225,6 +232,8 @@ Common options:
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
   --show-samples                          Print periodic CPU/PSS sample lines in text mode
+  --capture <memory|cpu|trace>             Capture once, then exit in text mode
+  --duration <sec>                         CPU or trace recording duration (default: 30)
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
 

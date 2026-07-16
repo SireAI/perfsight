@@ -51,6 +51,19 @@ perfsight text com.mi.car.mobile --enable-leak-capture --show-samples
 
 When text mode runs in an interactive terminal, press `T` to start/stop a Perfetto trace, `C` for a CPU profile, `D` for a manual HPROF dump, `H` for status, or `Q` to stop safely. These controls are disabled for redirected output and CI runs.
 
+### Automation Capture
+
+Use one option for unattended artifact capture. Each command waits for a running app process, saves its artifact, then exits:
+
+```bash
+perfsight text com.example.app --capture memory --output-dir ./artifacts
+perfsight text com.example.app --capture cpu --duration 30 --output-dir ./artifacts
+perfsight text com.example.app --capture trace --duration 15 --output-dir ./artifacts
+```
+
+`memory` writes an HPROF and requires a debuggable app or rooted device. `cpu` records simpleperf and requires a profileable app or rooted device. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures.
+`--capture` is a one-shot operation and cannot be combined with `--enable-leak-capture`.
+
 ### Common Commands
 
 ```bash

@@ -45,6 +45,8 @@ Useful options:
 - `--output-dir`
 - `--reset-output-dir`
 - `--show-samples`
+- `--capture memory|cpu|trace`
+- `--duration`
 - `--enable-leak-capture`
 - `--dump-hook`
 
@@ -81,6 +83,19 @@ PerfSight writes managed artifacts under `output-dir/`:
 `--show-samples` only affects text mode. Periodic sample lines are hidden by default; this option enables them while startup, error, and automatic dump events remain visible in either case.
 
 Runtime logs are retained for seven days.
+
+## Automation Capture
+
+Use text mode with one concise capture selector for CI or scripts. PerfSight waits for the app process, exports one artifact, and exits:
+
+```bash
+perfsight text com.mi.car.mobile --capture memory --output-dir /tmp/perfsight-output
+perfsight text com.mi.car.mobile --capture cpu --duration 30 --output-dir /tmp/perfsight-output
+perfsight text com.mi.car.mobile --capture trace --duration 15 --output-dir /tmp/perfsight-output
+```
+
+`--duration` defaults to 30 seconds and applies to `cpu` and `trace`. Memory capture requires a debuggable app or root; CPU capture requires a profileable app or root.
+`--capture` cannot be combined with `--enable-leak-capture` because it always exits after one artifact is exported.
 
 ## Dump Hook
 

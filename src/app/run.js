@@ -20,6 +20,7 @@ import { startWebServer } from '../web/server.js';
 import { WebState } from '../web/web-state.js';
 
 export async function run({ packageName, options }) {
+  const automatedCapture = resolveAutomatedCapture(options);
   const outputDir = path.resolve(String(options['output-dir']));
   await mkdir(outputDir, { recursive: true });
   if (options['reset-output-dir']) {
@@ -113,7 +114,14 @@ export async function run({ packageName, options }) {
     perfettoCapture = options.mode === 'web' || options.mode === 'text'
       ? await createOptionalPerfettoCapture({ adb, packageName, outputDir, logger, deviceInfo })
       : null;
-    let capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
+    let capture = createCapture({
+      adb,
+      packageName,
+      outputDir,
+      leakConfig,
+      capabilities,
+      forceEnabled: automatedCapture?.kind === 'memory'
+    });
     const webState = options.mode === 'web'
       ? new WebState({
           packageName,
@@ -163,7 +171,7 @@ export async function run({ packageName, options }) {
     let prev = await collector.snapshot();
     webState?.setConnectionState('connected');
     await logger.info('首次采样快照已建立');
-    if (options.mode === 'text') {
+    if (options.mode === 'text' && !automatedCapture) {
       textControls = createTextControls({
         onTrace: () => toggleTextPerfetto({ perfettoCapture, latestSample, output: process.stdout }),
         onCpuProfile: () => toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output: process.stdout }),
@@ -207,7 +215,14 @@ export async function run({ packageName, options }) {
           perfettoCapture = options.mode === 'web' || options.mode === 'text'
             ? await createOptionalPerfettoCapture({ adb, packageName, outputDir, logger, deviceInfo })
             : null;
-          capture = createCapture({ adb, packageName, outputDir, leakConfig, capabilities });
+          capture = createCapture({
+            adb,
+            packageName,
+            outputDir,
+            leakConfig,
+            capabilities,
+            forceEnabled: automatedCapture?.kind === 'memory'
+          });
           webState?.updateRuntime({
             capture,
             dumpReason: leakConfig.enabled ? capabilities.dumpReason : 'leak capture disabled',
@@ -238,6 +253,21 @@ export async function run({ packageName, options }) {
         sampleStore.add(sample);
         latestSample = sample;
         webState?.recordDumpFromSample(sample);
+        if (automatedCapture) {
+          await runAutomatedCapture({
+            automation: automatedCapture,
+            capture,
+            simpleperfCapture,
+            perfettoCapture,
+            capabilities,
+            sample,
+            dumpHook,
+            stop,
+            output: process.stdout
+          });
+          stop.requestStop();
+          continue;
+        }
         if (sample.note) {
           await logger.info('采样备注', {
             status: sample.status,
@@ -316,8 +346,8 @@ async function resolveJavaHeapMaxMb(adb, options) {
   return adb.javaHeapGrowthLimitMb();
 }
 
-function createCapture({ adb, packageName, outputDir, leakConfig, capabilities }) {
-  if (!leakConfig.enabled) return null;
+function createCapture({ adb, packageName, outputDir, leakConfig, capabilities, forceEnabled = false }) {
+  if (!leakConfig.enabled && !forceEnabled) return null;
   if (!capabilities.debuggable && !capabilities.rooted) return null;
   return new HprofCapture({
     adb,
@@ -325,6 +355,25 @@ function createCapture({ adb, packageName, outputDir, leakConfig, capabilities }
     captureDir: path.join(outputDir, leakConfig.dumpDir),
     useRoot: Boolean(capabilities.rooted) && !capabilities.debuggable
   });
+}
+
+export function resolveAutomatedCapture(options) {
+  const kind = String(options.capture || '').trim().toLowerCase();
+  if (!kind) return null;
+  if (options.mode !== 'text') {
+    throw new Error('--capture is available in text mode; use `perfsight text <package> --capture ...`');
+  }
+  if (options['enable-leak-capture']) {
+    throw new Error('--capture cannot be combined with --enable-leak-capture; run one capture or long-running leak monitoring');
+  }
+  if (!['memory', 'cpu', 'trace'].includes(kind)) {
+    throw new Error('--capture must be memory, cpu, or trace');
+  }
+  const durationSec = Number(options.duration);
+  if ((kind === 'cpu' || kind === 'trace') && (!Number.isFinite(durationSec) || durationSec <= 0)) {
+    throw new Error('--duration must be greater than 0 for CPU and trace capture');
+  }
+  return { kind, durationSec };
 }
 
 async function processLeakSample(sample, leakJudge, capture, webState, dumpHook) {
@@ -468,7 +517,7 @@ async function toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSam
 }
 
 async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
-  if (!capture) throw new Error('manual dump is unavailable; enable leak capture and use a debuggable or rooted device');
+  if (!capture) throw new Error('memory capture requires a debuggable app or rooted device');
   if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
   output.write('[dump] capturing HPROF...\n');
   const result = await capture.capture(latestSample, ['manual-trigger'], 'manual');
@@ -481,6 +530,33 @@ async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
     reasons: ['manual-trigger']
   });
   output.write(`[dump] saved ${result.hprofPath}\n`);
+}
+
+async function runAutomatedCapture({ automation, capture, simpleperfCapture, perfettoCapture, capabilities, sample, dumpHook, stop, output }) {
+  if (automation.kind === 'memory') {
+    output.write('[automation] capturing memory...\n');
+    await triggerTextDump({ capture, latestSample: sample, dumpHook, output });
+    return;
+  }
+  if (automation.kind === 'cpu') {
+    output.write(`[automation] recording CPU for ${automation.durationSec}s...\n`);
+    await toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample: sample, output });
+    if (!(await waitForCaptureDuration(automation.durationSec, stop))) return;
+    await toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample: sample, output });
+    return;
+  }
+  output.write(`[automation] recording Perfetto trace for ${automation.durationSec}s...\n`);
+  await toggleTextPerfetto({ perfettoCapture, latestSample: sample, output });
+  if (!(await waitForCaptureDuration(automation.durationSec, stop))) return;
+  await toggleTextPerfetto({ perfettoCapture, latestSample: sample, output });
+}
+
+export async function waitForCaptureDuration(durationSec, stop) {
+  const deadline = Date.now() + (durationSec * 1000);
+  while (!stop.stopped && Date.now() < deadline) {
+    await sleep(Math.min(250, Math.max(1, deadline - Date.now())));
+  }
+  return !stop.stopped;
 }
 
 function printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, capabilities, output }) {

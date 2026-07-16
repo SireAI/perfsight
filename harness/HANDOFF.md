@@ -2,7 +2,7 @@
 
 ## Current State
 
-- npm package skeleton exists with `@perfsight/cli` metadata
+- npm package skeleton exists with `@sireai/perfsight` metadata
 - CLI entrypoint is `bin/perfsight.js`
 - source is split into Node.js ESM modules under `src/`
 - leak detection is structure + Java Heap watermark based
@@ -23,6 +23,8 @@
 - Web mode now includes device-native Perfetto App Trace recording. It writes target-app responsiveness traces under `perfetto/<package>/`, opens them in Perfetto UI, and uses a device lease plus shutdown cleanup to avoid abandoned recordings.
 - Text mode exposes the same manual capture lifecycle from an interactive terminal with `T/C/D/H/Q`; redirected output and CI remain non-interactive.
 - Manual device validation on `Xiaomi 2410DPN6CC / Android 16 / API 36` confirmed Perfetto Start -> Stop: the Web API entered recording state, exported a 38 MB trace, and removed the device-side temporary trace.
+- Manual device validation on `Xiaomi 2410DPN6CC / Android 16 / API 36` confirmed automated text capture: `--capture trace --duration 2` exported an 8 MB Perfetto trace, config, manifest, session report, and runtime log before exiting.
+- One-shot text automation accepts `--capture memory|cpu|trace`; CPU and Trace share `--duration`, and shutdown interrupts the wait so device-side recording cleanup begins promptly.
 
 ## Open Work
 
