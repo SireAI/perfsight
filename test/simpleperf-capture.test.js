@@ -299,6 +299,33 @@ test('WebState enables CPU recording on rooted devices without profileable flag'
   assert.equal(payload.manual_cpu_profile_reason, '');
 });
 
+test('WebState starts Perfetto without a sampled app process', async () => {
+  let startSample = null;
+  const state = new WebState({
+    packageName: 'com.example.app',
+    intervalSec: 0.5,
+    csvPath: '/tmp/sample.csv',
+    metaPath: '/tmp/sample.json',
+    sampleStore: { snapshot() { return []; }, latest() { return null; }, clear() {} },
+    capture: null,
+    dumpReason: 'leak capture disabled',
+    capabilities: { debuggable: false, profileable: false, rooted: false },
+    deviceInfo: {},
+    appMaxJavaHeapMb: null,
+    perfettoCapture: {
+      async start(sample) {
+        startSample = sample;
+        return { pid: null, startedAt: sample.timestamp, startedAtIso: sample.timestampIso, frameTimelineEnabled: true };
+      }
+    }
+  });
+
+  await state.startPerfetto();
+  assert.equal(startSample.package, 'com.example.app');
+  assert.deepEqual(startSample.pids, []);
+  assert.equal(state.perfettoInProgress, true);
+});
+
 test('WebState resets CPU profile history on device change', () => {
   const sample = createSample();
   const state = new WebState({

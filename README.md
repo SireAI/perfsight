@@ -107,7 +107,7 @@ Text mode is quiet by default and prints startup, capture, dump, error, and exit
 - live Total PSS and composition chart
 - manual `Dump Memory`
 - manual simpleperf `Start Recording` / `Stop Recording`
-- manual Perfetto `Start Trace` / `Stop Trace` for app responsiveness timelines
+- manual Perfetto `Start Trace` / `Stop Trace` for app responsiveness timelines, including before the app process starts
 - automatic leak-triggered dump capture
 - reconnect-aware device state
 

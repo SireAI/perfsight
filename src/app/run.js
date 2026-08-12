@@ -495,9 +495,8 @@ async function toggleTextPerfetto({ perfettoCapture, latestSample, output }) {
     output.write(`[trace] saved ${result.traceSizeBytes} bytes ${result.tracePath}\n`);
     return;
   }
-  if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
   const started = await perfettoCapture.start(latestSample);
-  output.write(`[trace] started pid=${started.pid} preset=app-responsiveness\n`);
+  output.write(`[trace] started ${started.pid ? `pid=${started.pid} ` : ''}preset=app-responsiveness\n`);
 }
 
 async function toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output }) {

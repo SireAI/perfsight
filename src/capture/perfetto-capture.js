@@ -2,7 +2,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { AdbError } from '../adb/adb-client.js';
 import { sanitizePackageName } from '../core/format.js';
-import { sleep, timestampStamp } from '../core/time.js';
+import { isoFromSeconds, nowSeconds, sleep, timestampStamp } from '../core/time.js';
 
 const LEASE_TTL_SEC = 8;
 const MAX_RECORDING_SEC = 600;
@@ -49,6 +49,24 @@ data_sources {
 ${frameTimeline}`;
 }
 
+export function buildPerfettoSessionPaths({ outputDir, packageName, timestamp = nowSeconds(), pid = null }) {
+  const stamp = timestampStamp(timestamp);
+  const packageStem = sanitizePackageName(packageName);
+  const processLabel = pid ? `pid${pid}` : 'pending';
+  const fileStem = `${packageStem}_${stamp}_${processLabel}`;
+  const sessionDir = path.join(outputDir, 'perfetto', packageStem, `${stamp}_${processLabel}`);
+  const remoteRoot = '/data/misc/perfetto-traces';
+  return {
+    fileStem,
+    sessionDir,
+    tracePath: path.join(sessionDir, `${fileStem}.perfetto-trace`),
+    configPath: path.join(sessionDir, 'config.pbtxt'),
+    manifestPath: path.join(sessionDir, 'manifest.json'),
+    remoteTrace: `${remoteRoot}/${fileStem}.perfetto-trace`,
+    leasePath: `${remoteRoot}/${fileStem}.lease`
+  };
+}
+
 export async function createPerfettoCapture({ adb, packageName, outputDir, logger, androidSdk }) {
   const command = (await adb.shell('command -v perfetto 2>/dev/null || command -v /system/bin/perfetto 2>/dev/null', { check: false })).trim();
   if (!command) throw new AdbError('Perfetto is not available on this device');
@@ -70,31 +88,28 @@ class PerfettoCapture {
 
   async start(sample) {
     if (this.activeSession) throw new AdbError('Perfetto recording already in progress');
-    const pid = sample?.pids?.[0];
-    if (!pid) throw new AdbError('no running main process available for Perfetto recording');
-    const stamp = timestampStamp(sample.timestamp);
-    const packageStem = sanitizePackageName(this.packageName);
-    const fileStem = `${packageStem}_${stamp}_pid${pid}`;
-    const sessionDir = path.join(this.outputDir, 'perfetto', packageStem, `${stamp}_pid${pid}`);
-    const tracePath = path.join(sessionDir, `${fileStem}.perfetto-trace`);
-    const configPath = path.join(sessionDir, 'config.pbtxt');
-    const manifestPath = path.join(sessionDir, 'manifest.json');
-    const remoteRoot = '/data/misc/perfetto-traces';
-    const remoteTrace = `${remoteRoot}/${fileStem}.perfetto-trace`;
-    const leasePath = `${remoteRoot}/${fileStem}.lease`;
+    const pid = sample?.pids?.[0] || null;
+    const startedAt = Number.isFinite(sample?.timestamp) ? sample.timestamp : nowSeconds();
+    const startedAtIso = sample?.timestampIso || isoFromSeconds(startedAt);
+    const paths = buildPerfettoSessionPaths({
+      outputDir: this.outputDir,
+      packageName: this.packageName,
+      timestamp: startedAt,
+      pid
+    });
     const config = buildAppResponsivenessConfig({ packageName: this.packageName, androidSdk: this.androidSdk });
-    await mkdir(sessionDir, { recursive: true });
-    await writeFile(configPath, config, 'utf8');
+    await mkdir(paths.sessionDir, { recursive: true });
+    await writeFile(paths.configPath, config, 'utf8');
     const encoded = Buffer.from(config, 'utf8').toString('base64');
     // Android shells redirect stdin for background pipelines. Keep the config producer
     // inside a background shell so Perfetto still receives the pbtxt via its own pipe.
-    const recorderScript = `echo ${quote(encoded)} | base64 -d | ${quote(this.command)} --txt -c - -o ${quote(remoteTrace)}`;
+    const recorderScript = `echo ${quote(encoded)} | base64 -d | ${quote(this.command)} --txt -c - -o ${quote(paths.remoteTrace)}`;
     const launch = `nohup sh -c ${quote(recorderScript)} >/dev/null 2>&1 & echo $!`;
     await this.logger?.info('Starting Perfetto recording', {
       package: this.packageName,
       pid,
-      remote_trace: remoteTrace,
-      config_path: configPath
+      remote_trace: paths.remoteTrace,
+      config_path: paths.configPath
     });
     const output = await this.adb.shell(launch, { check: false });
     const wrapperPid = parsePid(output);
@@ -103,29 +118,23 @@ class PerfettoCapture {
       throw new AdbError('failed to start Perfetto recording');
     }
     await sleep(500);
-    const devicePid = await this.resolveRecorderPid(remoteTrace, wrapperPid);
+    const devicePid = await this.resolveRecorderPid(paths.remoteTrace, wrapperPid);
     if (!(await this.isRunning(devicePid))) {
-      await this.logger?.error('Perfetto exited immediately after start', { package: this.packageName, device_pid: devicePid, remote_trace: remoteTrace });
+      await this.logger?.error('Perfetto exited immediately after start', { package: this.packageName, device_pid: devicePid, remote_trace: paths.remoteTrace });
       throw new AdbError('Perfetto exited immediately; check the runtime log for the device command and trace path');
     }
     const session = {
       pid,
       devicePid,
-      fileStem,
-      sessionDir,
-      tracePath,
-      configPath,
-      manifestPath,
-      remoteTrace,
-      leasePath,
-      startedAt: sample.timestamp,
-      startedAtIso: sample.timestampIso,
+      ...paths,
+      startedAt,
+      startedAtIso,
       frameTimelineEnabled: this.androidSdk >= 31
     };
     this.activeSession = session;
     await this.armLease(session);
     await this.writeManifest(session, { status: 'recording' });
-    await this.logger?.info('Perfetto recording started', { package: this.packageName, pid, device_pid: devicePid, remote_trace: remoteTrace, lease_path: leasePath });
+    await this.logger?.info('Perfetto recording started', { package: this.packageName, pid, device_pid: devicePid, remote_trace: paths.remoteTrace, lease_path: paths.leasePath });
     return { pid, startedAt: session.startedAt, startedAtIso: session.startedAtIso, frameTimelineEnabled: session.frameTimelineEnabled };
   }
 

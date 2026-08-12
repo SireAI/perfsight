@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { isoFromSeconds, nowSeconds } from '../core/time.js';
 import { sampleToJson } from '../sampling/sample.js';
 import { buildFirefoxProfilerUrl } from '../capture/simpleperf-capture.js';
 
@@ -261,8 +262,7 @@ export class WebState {
   async startPerfetto() {
     if (!this.perfettoCapture) throw new Error(this.resolvePerfettoReason());
     if (this.perfettoInProgress) throw new Error('Perfetto recording already in progress');
-    const sample = this.sampleStore.latest();
-    if (!sample || sample.pids.length === 0) throw new Error('no running main process available');
+    const sample = this.traceStartSample();
     this.perfettoInProgress = true;
     this.perfettoInProgressMessage = 'Perfetto recording in progress';
     this.perfettoInProgressStartedAt = sample.timestampIso;
@@ -273,6 +273,15 @@ export class WebState {
       this.clearPerfettoProgress();
       throw error;
     }
+  }
+
+  traceStartSample() {
+    const sample = this.sampleStore.latest();
+    if (sample) {
+      return { timestamp: sample.timestamp, timestampIso: sample.timestampIso, package: sample.package, pids: [...(sample.pids || [])] };
+    }
+    const timestamp = nowSeconds();
+    return { timestamp, timestampIso: isoFromSeconds(timestamp), package: this.packageName, pids: [] };
   }
 
   async stopPerfetto() {

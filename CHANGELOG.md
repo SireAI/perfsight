@@ -11,6 +11,20 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.4] - 2026-08-12
+
+### Added
+
+- Perfetto Trace can start before the target app process exists, so app launch behavior can be captured
+
+### Changed
+
+- pre-launch Perfetto artifacts use a `pending` name and retain a null app PID in their manifest
+
+### Fixed
+
+- Web UI and interactive text mode no longer reject Start Trace when the app has no running main process
+
 ## [0.3.3] - 2026-07-14
 
 ### Added

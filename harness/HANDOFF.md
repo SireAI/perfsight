@@ -25,6 +25,7 @@
 - Manual device validation on `Xiaomi 2410DPN6CC / Android 16 / API 36` confirmed Perfetto Start -> Stop: the Web API entered recording state, exported a 38 MB trace, and removed the device-side temporary trace.
 - Manual device validation on `Xiaomi 2410DPN6CC / Android 16 / API 36` confirmed automated text capture: `--capture trace --duration 2` exported an 8 MB Perfetto trace, config, manifest, session report, and runtime log before exiting.
 - One-shot text automation accepts `--capture memory|cpu|trace`; CPU and Trace share `--duration`, and shutdown interrupts the wait so device-side recording cleanup begins promptly.
+- Perfetto Start Trace no longer requires a running app process. Pre-launch traces use a `pending` artifact name and retain a null app PID until the trace is exported.
 
 ## Open Work
 
@@ -42,6 +43,7 @@
 - Web UI is intentionally lightweight and may need UX hardening after real use
 - npm package name `@perfsight/cli` may need registry ownership/namespace confirmation before publishing
 - simpleperf behavior still varies by device build; rooted shell `-p <pid>` and profileable `run-as -p <pid>` paths should both stay covered in validation
+- pre-launch Perfetto Trace behavior has unit coverage but needs a connected-device Start -> Stop validation
 
 ## Validation Baseline
 
