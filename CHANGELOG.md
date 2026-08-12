@@ -11,6 +11,16 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.6] - 2026-08-12
+
+### Added
+
+### Changed
+
+### Fixed
+
+- Web UI now states that HPROF memory dumps require either a debuggable app or a rooted device; profileable-only apps remain unsupported for heap dumps
+
 ## [0.3.5] - 2026-08-12
 
 ### Added
