@@ -11,6 +11,22 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.5] - 2026-08-12
+
+### Added
+
+- Web CPU recording now probes device capability after the target app starts, without launching the app
+- Perfetto cold-start traces now capture global Android categories including activity management, Binder, Dalvik, resources, and memory
+
+### Changed
+
+- simpleperf CPU recording now prefers device-shell `record --app <package> -e task-clock:u -g`
+- Web profileability status now reflects the effective simpleperf probe result instead of PackageManager metadata
+
+### Fixed
+
+- Perfetto trace ranges are rendered alongside CPU recording ranges in the live App CPU trend
+
 ## [0.3.4] - 2026-08-12
 
 ### Added

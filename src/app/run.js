@@ -169,14 +169,20 @@ export async function run({ packageName, options }) {
     });
 
     let prev = await collector.snapshot();
+    prev = await initializeWebCpuRecordingCapability({
+      mode: options.mode,
+      snapshot: prev,
+      webState,
+      simpleperfCapture
+    });
     webState?.setConnectionState('connected');
     await logger.info('首次采样快照已建立');
     if (options.mode === 'text' && !automatedCapture) {
       textControls = createTextControls({
         onTrace: () => toggleTextPerfetto({ perfettoCapture, latestSample, output: process.stdout }),
-        onCpuProfile: () => toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output: process.stdout }),
+        onCpuProfile: () => toggleTextCpuProfile({ simpleperfCapture, latestSample, output: process.stdout }),
         onDump: () => triggerTextDump({ capture, latestSample, dumpHook, output: process.stdout }),
-        onHelp: () => printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, capabilities, output: process.stdout }),
+        onHelp: () => printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, output: process.stdout }),
         onQuit: () => stop.requestStop()
       });
       if (textControls.enabled) printTextControls();
@@ -242,6 +248,12 @@ export async function run({ packageName, options }) {
             serial: deviceInfo.serial
           });
           prev = await collector.snapshot();
+          prev = await initializeWebCpuRecordingCapability({
+            mode: options.mode,
+            snapshot: prev,
+            webState,
+            simpleperfCapture
+          });
           continue;
         }
         const curr = await collector.snapshot();
@@ -253,13 +265,15 @@ export async function run({ packageName, options }) {
         sampleStore.add(sample);
         latestSample = sample;
         webState?.recordDumpFromSample(sample);
+        if (webState?.needsCpuRecordingProbe() && sample.pids.length) {
+          await webState.probeCpuRecording();
+        }
         if (automatedCapture) {
           await runAutomatedCapture({
             automation: automatedCapture,
             capture,
             simpleperfCapture,
             perfettoCapture,
-            capabilities,
             sample,
             dumpHook,
             stop,
@@ -499,11 +513,8 @@ async function toggleTextPerfetto({ perfettoCapture, latestSample, output }) {
   output.write(`[trace] started ${started.pid ? `pid=${started.pid} ` : ''}preset=app-responsiveness\n`);
 }
 
-async function toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample, output }) {
+async function toggleTextCpuProfile({ simpleperfCapture, latestSample, output }) {
   if (!simpleperfCapture) throw new Error('simpleperf is not available on this device');
-  if (!capabilities?.profileable && !capabilities?.rooted) {
-    throw new Error('CPU recording requires a profileable app or rooted device');
-  }
   if (simpleperfCapture.currentSession?.()) {
     output.write('[cpu] stopping...\n');
     const result = await simpleperfCapture.stop();
@@ -531,7 +542,7 @@ async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
   output.write(`[dump] saved ${result.hprofPath}\n`);
 }
 
-async function runAutomatedCapture({ automation, capture, simpleperfCapture, perfettoCapture, capabilities, sample, dumpHook, stop, output }) {
+async function runAutomatedCapture({ automation, capture, simpleperfCapture, perfettoCapture, sample, dumpHook, stop, output }) {
   if (automation.kind === 'memory') {
     output.write('[automation] capturing memory...\n');
     await triggerTextDump({ capture, latestSample: sample, dumpHook, output });
@@ -539,15 +550,25 @@ async function runAutomatedCapture({ automation, capture, simpleperfCapture, per
   }
   if (automation.kind === 'cpu') {
     output.write(`[automation] recording CPU for ${automation.durationSec}s...\n`);
-    await toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample: sample, output });
+    await toggleTextCpuProfile({ simpleperfCapture, latestSample: sample, output });
     if (!(await waitForCaptureDuration(automation.durationSec, stop))) return;
-    await toggleTextCpuProfile({ simpleperfCapture, capabilities, latestSample: sample, output });
+    await toggleTextCpuProfile({ simpleperfCapture, latestSample: sample, output });
     return;
   }
   output.write(`[automation] recording Perfetto trace for ${automation.durationSec}s...\n`);
   await toggleTextPerfetto({ perfettoCapture, latestSample: sample, output });
   if (!(await waitForCaptureDuration(automation.durationSec, stop))) return;
   await toggleTextPerfetto({ perfettoCapture, latestSample: sample, output });
+}
+
+async function initializeWebCpuRecordingCapability({ mode, snapshot, webState, simpleperfCapture }) {
+  if (mode !== 'web' || !webState || !simpleperfCapture) return snapshot;
+  if (!snapshot?.pids?.length) {
+    webState.waitForAppProcess();
+    return snapshot;
+  }
+  await webState.probeCpuRecording();
+  return snapshot;
 }
 
 export async function waitForCaptureDuration(durationSec, stop) {
@@ -558,9 +579,9 @@ export async function waitForCaptureDuration(durationSec, stop) {
   return !stop.stopped;
 }
 
-function printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, capabilities, output }) {
+function printTextControlStatus({ simpleperfCapture, perfettoCapture, capture, output }) {
   output.write(`Trace: ${perfettoCapture?.currentSession?.() ? 'recording' : perfettoCapture ? 'ready' : 'unavailable'}\n`);
-  output.write(`CPU: ${simpleperfCapture?.currentSession?.() ? 'recording' : capabilities?.profileable || capabilities?.rooted ? 'ready' : 'unavailable'}\n`);
+  output.write(`CPU: ${simpleperfCapture?.currentSession?.() ? 'recording' : simpleperfCapture ? 'ready' : 'unavailable'}\n`);
   output.write(`Dump: ${capture ? 'ready' : 'unavailable'}\n`);
   printTextControls(output);
 }

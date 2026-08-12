@@ -94,7 +94,7 @@ perfsight text com.mi.car.mobile --capture cpu --duration 30 --output-dir /tmp/p
 perfsight text com.mi.car.mobile --capture trace --duration 15 --output-dir /tmp/perfsight-output
 ```
 
-`--duration` defaults to 30 seconds and applies to `cpu` and `trace`. Memory capture requires a debuggable app or root; CPU capture requires a profileable app or root.
+`--duration` defaults to 30 seconds and applies to `cpu` and `trace`. Memory capture requires a debuggable app or root. CPU capture uses device-side simpleperf and records its real capability result after the target app starts.
 `--capture` cannot be combined with `--enable-leak-capture` because it always exits after one artifact is exported.
 
 ## Dump Hook
@@ -166,7 +166,7 @@ npm run release:publish:snapshot
 ## Maintenance Notes
 
 - Web reconnect recovery is handled in the main runtime loop in [src/app/run.js](/Users/sire/develop/project/perfsight/src/app/run.js).
-- CPU recording uses device-side simpleperf and the capture implementation in [src/capture/simpleperf-capture.js](/Users/sire/develop/project/perfsight/src/capture/simpleperf-capture.js).
+- CPU recording uses device-side simpleperf and first attempts `record --app <package> -e task-clock:u -g`; PID-based strategies remain fallbacks in [src/capture/simpleperf-capture.js](/Users/sire/develop/project/perfsight/src/capture/simpleperf-capture.js).
 - The Web UI runtime state lives in [src/web/web-state.js](/Users/sire/develop/project/perfsight/src/web/web-state.js).
 - The live page is rendered from [src/web/templates.js](/Users/sire/develop/project/perfsight/src/web/templates.js).
 - Bundled simpleperf conversion assets live under [src/vendor/simpleperf](/Users/sire/develop/project/perfsight/src/vendor/simpleperf).

@@ -12,13 +12,15 @@
 
 ## Recently Landed
 
+- Web CPU recording performs a one-second device-side capability probe on initial device connection and reconnect only after the target app is running. Probe files are deleted and never exported; PackageManager profileable remains diagnostic-only.
+
 - npm package architecture was introduced
 - local Web server and lightweight Web UI were added
 - CSV writer, session meta, offline report, and HPROF capture modules were added
 - Node tests cover leak watermark/structure decisions and meminfo parsing
 - `docs/npm_architecture.md`, `docs/leak_capture_design.md`, and README were aligned with npm direction
 - this harness was added to guide future AI-driven work
-- simpleperf recording for profileable apps now prefers `run-as` + `simpleperf record -p <pid>` with `task-clock:u`
+- simpleperf recording now prefers device-shell `simpleperf record --app <package> -e task-clock:u -g`; app-private and PID recording plans remain fallbacks.
 - app-private `perf.data` export now uses `adb exec-out run-as ... base64` decoding locally, which restored valid Gecko profile generation on `2210132C / Android 16 / user`
 - Web mode now includes device-native Perfetto App Trace recording. It writes target-app responsiveness traces under `perfetto/<package>/`, opens them in Perfetto UI, and uses a device lease plus shutdown cleanup to avoid abandoned recordings.
 - Text mode exposes the same manual capture lifecycle from an interactive terminal with `T/C/D/H/Q`; redirected output and CI remain non-interactive.
@@ -64,6 +66,10 @@
   - `adb exec-out run-as <package> cat <file>` corrupted the pulled binary on this device
   - `adb exec-out run-as <package> sh -c "base64 <file>"` decoded locally preserves a valid `perf.data`
   - the bundled Gecko converter then generates a valid `.gecko-profile.json`
+- manual device validation on `Xiaomi 24129RT7CC / Android 16 / API 36` confirmed the preferred shell `--app` strategy: a 3-second PerfSight CPU capture exported a 2.2 MB `perf.data` and a 1.1 MB Gecko profile without root or `run-as`.
+- manual Web validation on `Xiaomi 24129RT7CC / Android 16 / API 36` confirmed the automatic one-second CPU capability probe: it completed in about two seconds, reported `available`, and removed its device-side temporary file.
+- manual Web validation on `Xiaomi 24129RT7CC / Android 16 / API 36` confirmed Perfetto Start -> Stop after the recording-range UI update; the active trace state carried its start time and the trace exported successfully.
+- manual cold-start validation on `Xiaomi 24129RT7CC / Android 16 / API 36` confirmed: with the App stopped, PerfSight started a pending Perfetto trace, then launcher-started the App and exported a 30 MB trace containing `Start proc`, Splash Screen, APK/ODEX/VDEX open, and memory prefetch events for `com.mi.car.mobile`.
 
 ## Next Entry Point
 

@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildAppResponsivenessConfig, buildPerfettoSessionPaths } from '../src/capture/perfetto-capture.js';
 
-test('Perfetto app responsiveness config scopes atrace to the target package', () => {
+test('Perfetto cold-start config captures global Android tracing categories', () => {
   const config = buildAppResponsivenessConfig({ packageName: 'com.example.app', androidSdk: 36 });
-  assert.match(config, /atrace_apps: "com\.example\.app"/);
+  assert.doesNotMatch(config, /atrace_apps:/);
   assert.match(config, /sched\/sched_switch/);
   assert.match(config, /power\/cpu_frequency/);
-  assert.match(config, /atrace_categories: "view"/);
+  for (const category of ['sched', 'freq', 'idle', 'am', 'wm', 'gfx', 'view', 'binder_driver', 'hal', 'dalvik', 'camera', 'input', 'res', 'memory']) {
+    assert.match(config, new RegExp(`atrace_categories: "${category}"`));
+  }
+  assert.match(config, /proc_stats_poll_ms: 1000/);
   assert.match(config, /write_into_file: true/);
   assert.match(config, /max_file_size_bytes: 268435456/);
   assert.match(config, /android\.surfaceflinger\.frametimeline/);

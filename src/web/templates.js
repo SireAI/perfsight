@@ -759,8 +759,7 @@ export function renderLivePage() {
                   <div class="state-item"><span>Max Java Heap</span><strong id="appMaxHeapText">-</strong></div>
                   <div class="state-item"><span>Debuggable</span><strong id="debuggableText">-</strong></div>
                   <div class="state-item">
-                    <span class="label-with-help">Profileable <span class="help-badge" aria-label="Show AndroidManifest.xml profileable configuration" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text">Add this inside <code>&lt;application&gt;</code> in <code>AndroidManifest.xml</code>:</span><pre>&lt;profileable
-    android:shell="true" /&gt;</pre></span></span>
+                    <span class="label-with-help">Profileable <span class="help-badge" aria-label="Explain runtime profileable status" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text">Verified by a one-second device simpleperf probe. This is the effective CPU recording capability and may differ from PackageManager metadata.</span></span></span>
                     <strong id="profileableText">-</strong>
                   </div>
                 </div>
@@ -800,7 +799,7 @@ export function renderLivePage() {
               <div class="mini-head-actions">
                 <span class="recording-timer hidden" id="cpuProfileTimer">Recording 00:00</span>
                 <button class="action-button" id="cpuProfileButton" type="button">Start Recording</button>
-                <span class="label-with-help cpu-profile-help"><span class="help-badge" aria-label="About CPU Recording" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>CPU Recording</strong> uses simpleperf to find hot Java and native methods while your app runs. It requires a profileable app or a rooted device. Add <code>&lt;profileable android:shell="true" /&gt;</code> inside <code>&lt;application&gt;</code> to enable it on a normal device.</span></span></span>
+                <span class="label-with-help cpu-profile-help"><span class="help-badge" aria-label="About CPU Recording" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>CPU Recording</strong> uses device simpleperf to find hot Java and native methods while your app runs. PerfSight verifies availability with a short device probe; OEM PackageManager metadata can differ from the effective recording capability.</span></span></span>
                 <span class="recording-timer hidden" id="perfettoTimer">Trace 00:00</span>
                 <button class="action-button" id="perfettoButton" type="button">Start Trace</button>
                 <span class="label-with-help trace-help"><span class="help-badge" aria-label="About Perfetto App Trace" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>Perfetto App Trace</strong> records a timeline of your app and Android. Use it to inspect frame timing and jank, UI rendering, input handling, CPU scheduling, and CPU frequency. Stop the trace to export it and open Perfetto UI.</span></span></span>
@@ -974,6 +973,21 @@ export function renderLivePage() {
     function cpuProfileCapabilitySummary(payload) {
       if (!payload || payload.manual_cpu_profile_enabled) return '';
       return payload.manual_cpu_profile_reason || 'CPU recording unavailable';
+    }
+
+    function updateCpuProfileHint(payload) {
+      const hint = document.getElementById('cpuProfileCapabilityHint');
+      const text = cpuProfileMessage || cpuProfileCapabilitySummary(payload);
+      hint.textContent = text;
+      hint.classList.toggle('hidden', !text);
+    }
+
+    function cpuRecordingCapabilityLabel(payload) {
+      const state = payload && payload.cpu_recording_capability;
+      if (state === 'available') return 'available';
+      if (state === 'blocked') return 'blocked';
+      if (state === 'unavailable') return 'unavailable';
+      return 'ready to verify';
     }
 
     function updateConnectionBanner(payload) {
@@ -1297,23 +1311,33 @@ export function renderLivePage() {
       });
     }
 
-    function cpuProfileRanges(samples) {
+    function recordingRanges(samples) {
       const payload = currentPayload || {};
-      const history = Array.isArray(payload.cpu_profile_history) ? payload.cpu_profile_history : [];
-      const completed = history.slice(0, 4).map(function (entry) {
-        return {
-          start: isoToUnix(entry.started_at_iso || entry.timestamp_iso),
-          end: isoToUnix(entry.ended_at_iso),
-          active: false
-        };
-      }).filter(function (entry) {
-        return entry.start > 0 && entry.end > entry.start;
+      const completed = [];
+      [
+        { history: payload.cpu_profile_history, type: 'cpu' },
+        { history: payload.perfetto_history, type: 'trace' }
+      ].forEach(function (source) {
+        (Array.isArray(source.history) ? source.history : []).slice(0, 4).forEach(function (entry) {
+          const start = isoToUnix(entry.started_at_iso || entry.timestamp_iso);
+          const end = isoToUnix(entry.ended_at_iso);
+          if (start > 0 && end > start) completed.push({ start, end, active: false, type: source.type });
+        });
       });
       if (payload.cpu_profile_in_progress) {
         completed.push({
           start: isoToUnix(payload.cpu_profile_in_progress_started_at),
           end: samples.length ? samples[samples.length - 1].timestamp : (Date.now() / 1000),
-          active: true
+          active: true,
+          type: 'cpu'
+        });
+      }
+      if (payload.perfetto_in_progress) {
+        completed.push({
+          start: isoToUnix(payload.perfetto_in_progress_started_at),
+          end: samples.length ? samples[samples.length - 1].timestamp : (Date.now() / 1000),
+          active: true,
+          type: 'trace'
         });
       }
       if (!samples.length) return completed;
@@ -1326,7 +1350,7 @@ export function renderLivePage() {
 
     function drawProfileRanges(ctx, samples, left, top, width, height) {
       if (!samples.length) return;
-      const ranges = cpuProfileRanges(samples);
+      const ranges = recordingRanges(samples);
       if (!ranges.length) return;
       const minTs = samples[0].timestamp;
       const maxTs = samples[samples.length - 1].timestamp;
@@ -1336,9 +1360,14 @@ export function renderLivePage() {
         const endRatio = Math.max(0, Math.min(1, (range.end - minTs) / span));
         const x = left + startRatio * width;
         const w = Math.max(2, (endRatio - startRatio) * width);
-        ctx.fillStyle = range.active ? 'rgba(255, 209, 102, 0.20)' : 'rgba(143, 184, 255, 0.12)';
+        const trace = range.type === 'trace';
+        ctx.fillStyle = trace
+          ? (range.active ? 'rgba(64, 196, 170, 0.22)' : 'rgba(64, 196, 170, 0.12)')
+          : (range.active ? 'rgba(255, 209, 102, 0.20)' : 'rgba(143, 184, 255, 0.12)');
         ctx.fillRect(x, top, w, height);
-        ctx.strokeStyle = range.active ? 'rgba(255, 209, 102, 0.58)' : 'rgba(143, 184, 255, 0.32)';
+        ctx.strokeStyle = trace
+          ? (range.active ? 'rgba(64, 196, 170, 0.70)' : 'rgba(64, 196, 170, 0.38)')
+          : (range.active ? 'rgba(255, 209, 102, 0.58)' : 'rgba(143, 184, 255, 0.32)');
         ctx.lineWidth = 1;
         ctx.strokeRect(x + 0.5, top + 0.5, Math.max(1, w - 1), Math.max(1, height - 1));
       });
@@ -1840,7 +1869,7 @@ export function renderLivePage() {
       setText('cpuFrequencyText', deviceInfo.cpu_frequency || '-');
       setText('appMaxHeapText', payload && payload.app_max_java_heap_mb !== null && payload.app_max_java_heap_mb !== undefined ? payload.app_max_java_heap_mb.toFixed(2) + ' MB' : '-');
       setText('debuggableText', payload && payload.debuggable ? 'supported' : 'unsupported');
-      setText('profileableText', payload && payload.profileable ? 'supported' : 'unsupported');
+      setText('profileableText', cpuRecordingCapabilityLabel(payload));
       setText('rootedText', payload && payload.rooted ? 'supported' : 'unsupported');
       manualDumpButton.disabled = !(payload && payload.manual_dump_enabled) || dumpInFlight;
       const cpuProfileButton = document.getElementById('cpuProfileButton');
@@ -1854,10 +1883,7 @@ export function renderLivePage() {
       const capabilityHint = dumpCapabilitySummary(payload);
       dumpCapabilityHint.textContent = capabilityHint;
       dumpCapabilityHint.classList.toggle('hidden', !capabilityHint);
-      const cpuProfileHint = document.getElementById('cpuProfileCapabilityHint');
-      const cpuProfileReason = cpuProfileCapabilitySummary(payload);
-      cpuProfileHint.textContent = cpuProfileReason;
-      cpuProfileHint.classList.toggle('hidden', !cpuProfileReason);
+      updateCpuProfileHint(payload);
       const perfettoHint = document.getElementById('perfettoCapabilityHint');
       const perfettoReason = perfettoCapabilitySummary(payload);
       perfettoHint.textContent = perfettoReason;
@@ -1928,6 +1954,8 @@ export function renderLivePage() {
       if (inProgress) {
         prepareCpuProfileResultWindow();
       }
+      cpuProfileMessage = '';
+      updateCpuProfileHint(currentPayload);
       cpuProfilePendingAction = inProgress ? 'stop' : 'start';
       setCpuProfileLoading(true);
       try {
@@ -2001,11 +2029,12 @@ export function renderLivePage() {
           releaseCpuProfileResultWindow('CPU profile failed: ' + String(error));
         }
         cpuProfileMessage = 'cpu profile failed: ' + String(error);
+        await poll(true).catch(function () {});
       } finally {
         if (!cpuProfilePendingAction) {
           setCpuProfileLoading(false);
         }
-        cpuChartLabel.textContent = cpuProfileMessage || cpuChartLabel.textContent;
+        updateCpuProfileHint(currentPayload);
         drawCharts(currentSamples);
       }
     }

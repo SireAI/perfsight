@@ -55,6 +55,8 @@ export class WebState {
     this.cpuProfileInProgressStartedAt = '';
     this.cpuProfileInProgressPid = null;
     this.cpuProfileActiveSample = null;
+    this.cpuRecordingCapability = this.simpleperfCapture ? 'unknown' : 'unavailable';
+    this.cpuRecordingCapabilityReason = '';
     this.perfettoHistory = [];
     this.nextPerfettoId = 1;
     this.perfettoInProgress = false;
@@ -75,8 +77,10 @@ export class WebState {
       samples: samples.map(sampleToJson),
       manual_dump_enabled: Boolean(this.capture),
       manual_dump_reason: this.dumpReason,
-      manual_cpu_profile_enabled: Boolean(this.simpleperfCapture) && Boolean(this.capabilities.profileable || this.capabilities.rooted),
+      manual_cpu_profile_enabled: Boolean(this.simpleperfCapture),
       manual_cpu_profile_reason: this.resolveCpuProfileReason(),
+      cpu_recording_capability: this.cpuRecordingCapability,
+      cpu_recording_capability_reason: this.cpuRecordingCapabilityReason,
       manual_perfetto_enabled: Boolean(this.perfettoCapture),
       manual_perfetto_reason: this.resolvePerfettoReason(),
       debuggable: Boolean(this.capabilities.debuggable),
@@ -202,9 +206,6 @@ export class WebState {
     if (this.cpuProfileInProgress) {
       throw new Error('simpleperf recording already in progress');
     }
-    if (!this.capabilities.profileable && !this.capabilities.rooted) {
-      throw new Error(this.resolveCpuProfileReason());
-    }
     const sample = this.sampleStore.latest();
     if (!sample || sample.pids.length === 0) {
       throw new Error('no running main process available');
@@ -224,15 +225,66 @@ export class WebState {
       pid: sample.pids[0] || null
     });
     try {
-      return await this.simpleperfCapture.start(sample);
+      const result = await this.simpleperfCapture.start(sample);
+      this.cpuRecordingCapability = 'available';
+      this.cpuRecordingCapabilityReason = '';
+      await this.logger?.info('simpleperf CPU recording capability verified', {
+        package: this.packageName,
+        mode: result.mode || '',
+        event: result.event || ''
+      });
+      return result;
     } catch (error) {
       this.cpuProfileInProgress = false;
       this.cpuProfileInProgressMessage = '';
       this.cpuProfileInProgressStartedAt = '';
       this.cpuProfileInProgressPid = null;
       this.cpuProfileActiveSample = null;
+      this.cpuRecordingCapability = 'blocked';
+      this.cpuRecordingCapabilityReason = String(error?.message || error);
+      await this.logger?.warn('simpleperf CPU recording capability blocked', {
+        package: this.packageName,
+        error: this.cpuRecordingCapabilityReason
+      });
       throw error;
     }
+  }
+
+  async probeCpuRecording() {
+    if (!this.simpleperfCapture || typeof this.simpleperfCapture.probe !== 'function') return null;
+    if (this.cpuProfileInProgress) return null;
+    this.cpuRecordingCapability = 'checking';
+    this.cpuRecordingCapabilityReason = '';
+    try {
+      const result = await this.simpleperfCapture.probe();
+      this.cpuRecordingCapability = 'available';
+      await this.logger?.info('simpleperf CPU recording capability verified', {
+        package: this.packageName,
+        mode: result?.mode || '',
+        event: result?.event || '',
+        probe: true
+      });
+      return result;
+    } catch (error) {
+      this.cpuRecordingCapability = 'blocked';
+      this.cpuRecordingCapabilityReason = String(error?.message || error);
+      await this.logger?.warn('simpleperf CPU recording capability blocked', {
+        package: this.packageName,
+        probe: true,
+        error: this.cpuRecordingCapabilityReason
+      });
+      return null;
+    }
+  }
+
+  waitForAppProcess() {
+    this.cpuRecordingCapability = 'unknown';
+    this.cpuRecordingCapabilityReason = 'waiting for app process';
+  }
+
+  needsCpuRecordingProbe() {
+    return Boolean(this.simpleperfCapture)
+      && this.cpuRecordingCapability === 'unknown';
   }
 
   async stopCpuProfile() {
@@ -405,6 +457,8 @@ export class WebState {
     this.appMaxJavaHeapMb = appMaxJavaHeapMb || null;
     if (simpleperfCapture !== undefined) {
       this.simpleperfCapture = simpleperfCapture;
+      this.cpuRecordingCapability = simpleperfCapture ? 'unknown' : 'unavailable';
+      this.cpuRecordingCapabilityReason = simpleperfCapture ? '' : 'simpleperf not available on device';
     }
     if (perfettoCapture !== undefined) this.perfettoCapture = perfettoCapture;
     if (cpuProfileExportDir !== undefined) {
@@ -426,10 +480,7 @@ export class WebState {
     if (!this.simpleperfCapture) {
       return 'simpleperf not available on device';
     }
-    if (this.capabilities.profileable || this.capabilities.rooted) {
-      return '';
-    }
-    return 'app is not profileable and device is not rooted for CPU recording';
+    return '';
   }
 
   resolvePerfettoReason() {
@@ -447,6 +498,8 @@ export class WebState {
     this.cpuProfileInProgressStartedAt = '';
     this.cpuProfileInProgressPid = null;
     this.cpuProfileActiveSample = null;
+    this.cpuRecordingCapability = this.simpleperfCapture ? 'unknown' : 'unavailable';
+    this.cpuRecordingCapabilityReason = '';
     this.clearPerfettoProgress();
     this.perfettoHistory = [];
     this.connectionNote = note;

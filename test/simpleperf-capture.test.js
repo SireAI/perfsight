@@ -53,7 +53,7 @@ test('buildFirefoxProfilerUrl encodes the local profile URL', () => {
   );
 });
 
-test('buildSimpleperfRecordPlans prefers app-pid mode for profileable packages', () => {
+test('buildSimpleperfRecordPlans prefers shell app mode for profileable packages', () => {
   const plans = buildSimpleperfRecordPlans({
     command: '/system/bin/simpleperf',
     packageName: 'com.example.app',
@@ -62,17 +62,17 @@ test('buildSimpleperfRecordPlans prefers app-pid mode for profileable packages',
     preferAppProfile: true
   });
 
-  assert.equal(plans[0].mode, 'app-pid');
+  assert.equal(plans[0].mode, 'app');
   assert.equal(plans[0].event, 'task-clock:u');
-  assert.equal(plans[0].remotePerfData, 'profile.perf.data');
-  assert.equal(plans[0].remoteScope, 'run-as');
-  assert.match(plans[0].startCommand, /run-as 'com\.example\.app' sh -c/);
-  assert.match(plans[0].startCommand, /record -p 23028 -e task-clock:u -f 99 -g/);
-  assert.match(plans[0].startCommand, /profile\.perf\.data/);
-  assert.equal(plans[1].mode, 'pid');
+  assert.equal(plans[0].remotePerfData, '/data/local/tmp/profile.perf.data');
+  assert.equal(plans[0].remoteStartLog, '/data/local/tmp/profile.perf.data.start.log');
+  assert.equal(plans[0].remoteScope, 'shell');
+  assert.match(plans[0].startCommand, /record --app 'com\.example\.app' -e task-clock:u -g/);
+  assert.equal(plans[1].mode, 'app-pid');
+  assert.equal(plans[2].mode, 'pid');
 });
 
-test('buildSimpleperfRecordPlans keeps pid mode first without app preference', () => {
+test('buildSimpleperfRecordPlans uses shell app mode before pid fallback without app preference', () => {
   const plans = buildSimpleperfRecordPlans({
     command: '/system/bin/simpleperf',
     packageName: 'com.example.app',
@@ -81,11 +81,14 @@ test('buildSimpleperfRecordPlans keeps pid mode first without app preference', (
     preferAppProfile: false
   });
 
-  assert.equal(plans[0].mode, 'pid');
-  assert.equal(plans[0].event, 'cpu-cycles:u');
+  assert.equal(plans[0].mode, 'app');
+  assert.equal(plans[0].event, 'task-clock:u');
   assert.equal(plans[0].remoteScope, 'shell');
-  assert.match(plans[0].startCommand, /record -p 23028 -e cpu-cycles:u -g -o '\/data\/local\/tmp\/profile\.perf\.data'/);
-  assert.equal(plans.length, 1);
+  assert.equal(plans[0].remoteStartLog, '/data/local/tmp/profile.perf.data.start.log');
+  assert.match(plans[0].startCommand, /record --app 'com\.example\.app' -e task-clock:u -g/);
+  assert.equal(plans[1].mode, 'pid');
+  assert.match(plans[1].startCommand, /record -p 23028 -e cpu-cycles:u -g -o '\/data\/local\/tmp\/profile\.perf\.data'/);
+  assert.equal(plans.length, 2);
 });
 
 test('bundled Gecko converter runtime is available in the package tree', () => {
@@ -254,6 +257,7 @@ test('WebState start/stop CPU recording stores active range metadata', async () 
   await state.startCpuProfile();
   assert.equal(started, true);
   assert.equal(state.cpuProfileInProgress, true);
+  assert.equal(state.payload().cpu_recording_capability, 'available');
   assert.equal(state.payload().cpu_profile_in_progress_started_at, sample.timestampIso);
 
   const event = await state.stopCpuProfile();
@@ -266,7 +270,7 @@ test('WebState start/stop CPU recording stores active range metadata', async () 
   assert.equal(state.payload().last_cpu_profile_event.ended_at_iso, '2026-06-05T08:58:27.707Z');
 });
 
-test('WebState enables CPU recording on rooted devices without profileable flag', () => {
+test('WebState leaves CPU recording available when device capability is unknown', () => {
   const state = new WebState({
     packageName: 'com.example.app',
     intervalSec: 0.5,
@@ -286,7 +290,7 @@ test('WebState enables CPU recording on rooted devices without profileable flag'
     capabilities: {
       debuggable: false,
       profileable: false,
-      rooted: true
+      rooted: false
     },
     deviceInfo: {},
     appMaxJavaHeapMb: null,
@@ -297,6 +301,37 @@ test('WebState enables CPU recording on rooted devices without profileable flag'
   const payload = state.payload();
   assert.equal(payload.manual_cpu_profile_enabled, true);
   assert.equal(payload.manual_cpu_profile_reason, '');
+  assert.equal(payload.cpu_recording_capability, 'unknown');
+});
+
+test('WebState marks CPU recording blocked after a real start failure', async () => {
+  const sample = createSample();
+  const state = new WebState({
+    packageName: 'com.example.app', intervalSec: 0.5, csvPath: '/tmp/sample.csv', metaPath: '/tmp/sample.json',
+    sampleStore: { snapshot() { return [sample]; }, latest() { return sample; }, clear() {} },
+    capture: null, dumpReason: '', capabilities: { debuggable: false, profileable: false, rooted: false },
+    deviceInfo: {}, appMaxJavaHeapMb: null,
+    simpleperfCapture: { async start() { throw new Error('Permission denied'); } }
+  });
+
+  await assert.rejects(() => state.startCpuProfile(), /Permission denied/);
+  assert.equal(state.payload().cpu_recording_capability, 'blocked');
+  assert.equal(state.payload().cpu_recording_capability_reason, 'Permission denied');
+});
+
+test('WebState records a one-time CPU capability probe result', async () => {
+  const sample = createSample();
+  const state = new WebState({
+    packageName: 'com.example.app', intervalSec: 0.5, csvPath: '/tmp/sample.csv', metaPath: '/tmp/sample.json',
+    sampleStore: { snapshot() { return [sample]; }, latest() { return sample; }, clear() {} },
+    capture: null, dumpReason: '', capabilities: { debuggable: false, profileable: false, rooted: false },
+    deviceInfo: {}, appMaxJavaHeapMb: null,
+    simpleperfCapture: { async probe() { return { mode: 'app', event: 'task-clock:u', sizeBytes: 2048 }; } }
+  });
+
+  await state.probeCpuRecording();
+  assert.equal(state.payload().cpu_recording_capability, 'available');
+  assert.equal(state.payload().cpu_recording_capability_reason, '');
 });
 
 test('WebState starts Perfetto without a sampled app process', async () => {

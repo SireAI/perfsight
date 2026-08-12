@@ -29,12 +29,20 @@ data_sources {
       ftrace_events: "sched/sched_wakeup"
       ftrace_events: "power/cpu_frequency"
       ftrace_events: "power/cpu_idle"
-      atrace_apps: "${packageName}"
+      atrace_categories: "sched"
+      atrace_categories: "freq"
+      atrace_categories: "idle"
       atrace_categories: "am"
       atrace_categories: "wm"
       atrace_categories: "view"
       atrace_categories: "gfx"
+      atrace_categories: "binder_driver"
+      atrace_categories: "hal"
+      atrace_categories: "dalvik"
+      atrace_categories: "camera"
       atrace_categories: "input"
+      atrace_categories: "res"
+      atrace_categories: "memory"
     }
   }
 }
@@ -43,7 +51,10 @@ data_sources {
   config {
     name: "linux.process_stats"
     target_buffer: 1
-    process_stats_config { scan_all_processes_on_start: true }
+    process_stats_config {
+      scan_all_processes_on_start: true
+      proc_stats_poll_ms: 1000
+    }
   }
 }
 ${frameTimeline}`;

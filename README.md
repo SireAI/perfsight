@@ -61,7 +61,7 @@ perfsight text com.example.app --capture cpu --duration 30 --output-dir ./artifa
 perfsight text com.example.app --capture trace --duration 15 --output-dir ./artifacts
 ```
 
-`memory` writes an HPROF and requires a debuggable app or rooted device. `cpu` records simpleperf and requires a profileable app or rooted device. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures.
+`memory` writes an HPROF and requires a debuggable app or rooted device. `cpu` uses device simpleperf and verifies availability for the running app with a short probe. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures.
 `--capture` is a one-shot operation and cannot be combined with `--enable-leak-capture`.
 
 ### Common Commands
@@ -112,8 +112,9 @@ Text mode is quiet by default and prints startup, capture, dump, error, and exit
 - reconnect-aware device state
 
 On macOS, PerfSight bundles the simpleperf Gecko conversion runtime used to open CPU recordings in Firefox Profiler. Other hosts fall back to a local Android NDK simpleperf install when available.
-For debuggable/profileable apps on restricted user builds, PerfSight prefers `run-as <package> simpleperf record -p <pid> -e task-clock:u -f 99 -g`, then exports the app-private `perf.data` through `adb exec-out` for local Gecko profile conversion.
-Perfetto uses the device-provided binary and records target-app trace markers, scheduling, CPU frequency, UI, graphics, input, and Android 12+ frame timing. Active CPU and Perfetto recordings are stopped when PerfSight exits or loses its adb connection; a short device-side lease also stops and cleans abandoned recordings after host loss. Interrupted recordings are not recovered in a later run.
+PerfSight uses the device-provided `simpleperf record --app <package> -e task-clock:u -g` path first, then falls back to PID-based strategies where needed. This avoids relying on the app's `run-as` access on user builds.
+Web mode performs a one-second CPU recording capability probe when the device connects and the target app is running. Probe files are removed from the device and are not exported as recording artifacts.
+Perfetto uses the device-provided binary and records Android scheduling, CPU frequency, UI, graphics, input, and frame timing. Its global Android trace categories retain cold-start system work such as activity management, Binder, Dalvik, resources, and memory. Active CPU and Perfetto recordings are stopped when PerfSight exits or loses its adb connection; a short device-side lease also stops and cleans abandoned recordings after host loss. Interrupted recordings are not recovered in a later run.
 
 ## More Docs
 

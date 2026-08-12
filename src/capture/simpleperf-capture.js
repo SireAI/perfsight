@@ -69,10 +69,32 @@ export function getBundledSimpleperfHostLibraryPath() {
 
 export function buildSimpleperfRecordPlans({ command, packageName, pid, remotePerfData, preferAppProfile }) {
   const relativeRemotePerfData = path.basename(remotePerfData);
+  const appPlan = {
+    mode: 'app',
+    event: 'task-clock:u',
+    remotePerfData,
+    remoteStartLog: `${remotePerfData}.start.log`,
+    remoteScope: 'shell',
+    startCommand: [
+      'nohup',
+      quote(command),
+      'record',
+      '--app', quote(packageName),
+      '-e', 'task-clock:u',
+      '-g',
+      '-o', quote(remotePerfData),
+      '</dev/null',
+      '>', quote(`${remotePerfData}.start.log`),
+      '2>&1',
+      '&',
+      'echo $!'
+    ].join(' ')
+  };
   const appPidPlan = {
     mode: 'app-pid',
     event: 'task-clock:u',
     remotePerfData: relativeRemotePerfData,
+    remoteStartLog: `${relativeRemotePerfData}.start.log`,
     remoteScope: 'run-as',
     targetPid: pid,
     startCommand: [
@@ -89,7 +111,7 @@ export function buildSimpleperfRecordPlans({ command, packageName, pid, remotePe
         '-g',
         '-o', quote(relativeRemotePerfData),
         '</dev/null',
-        '>/dev/null',
+        '>', quote(`${relativeRemotePerfData}.start.log`),
         '2>&1',
         '&',
         'echo $!'
@@ -100,6 +122,7 @@ export function buildSimpleperfRecordPlans({ command, packageName, pid, remotePe
     mode: 'pid',
     event: 'cpu-cycles:u',
     remotePerfData,
+    remoteStartLog: `${remotePerfData}.start.log`,
     remoteScope: 'shell',
     startCommand: [
       'nohup',
@@ -110,13 +133,13 @@ export function buildSimpleperfRecordPlans({ command, packageName, pid, remotePe
       '-g',
       '-o', quote(remotePerfData),
       '</dev/null',
-      '>/dev/null',
+      '>', quote(`${remotePerfData}.start.log`),
       '2>&1',
       '&',
       'echo $!'
     ].join(' ')
   };
-  return preferAppProfile ? [appPidPlan, pidPlan] : [pidPlan];
+  return preferAppProfile ? [appPlan, appPidPlan, pidPlan] : [appPlan, pidPlan];
 }
 
 class SimpleperfCapture {
@@ -208,6 +231,34 @@ class SimpleperfCapture {
       startedAt: sample.timestamp,
       startedAtIso: sample.timestampIso
     };
+  }
+
+  async probe() {
+    if (this.activeSession) throw new AdbError('simpleperf recording already in progress');
+    const probePath = `/data/local/tmp/perfsight_${sanitizePackageName(this.packageName)}.probe.perf.data`;
+    try {
+      await this.shell(`rm -f ${quote(probePath)}`, { check: false });
+      await this.logger?.info('开始探测 simpleperf CPU 录制能力', {
+        package: this.packageName,
+        mode: 'app',
+        event: 'task-clock:u'
+      });
+      await this.shell([
+        quote(this.command), 'record', '--app', quote(this.packageName),
+        '-e', 'task-clock:u', '-g', '--duration', '1', '-o', quote(probePath)
+      ].join(' '));
+      const size = Number((await this.shell(`wc -c < ${quote(probePath)} 2>/dev/null`, { check: false })).trim());
+      if (!Number.isFinite(size) || size <= 0) {
+        throw new AdbError('simpleperf probe produced no perf.data');
+      }
+      await this.logger?.info('simpleperf CPU 录制能力探测成功', {
+        package: this.packageName,
+        size_bytes: size
+      });
+      return { mode: 'app', event: 'task-clock:u', sizeBytes: size };
+    } finally {
+      await this.shell(`rm -f ${quote(probePath)} ${quote(`${probePath}_jit_app_cache`)}`, { check: false });
+    }
   }
 
   currentSession() {
@@ -381,12 +432,13 @@ class SimpleperfCapture {
       const hintedPid = parseDevicePid(output);
       const devicePid = await this.resolveRecorderPid(plan, hintedPid);
       if (!devicePid) {
-        failures.push(`${plan.mode}: ${normalizeCommandFailure(output)}`);
+        const reason = await this.readStartFailure(plan, output);
+        failures.push(`${plan.mode}: ${reason}`);
         await this.logger?.warn('simpleperf 录制策略启动失败', {
           package: this.packageName,
           mode: plan.mode,
           event: plan.event,
-          error: normalizeCommandFailure(output)
+          error: reason
         });
         continue;
       }
@@ -396,7 +448,7 @@ class SimpleperfCapture {
         remoteScope: plan.remoteScope || 'shell'
       });
       if (!running) {
-        const reason = normalizeCommandFailure(output, 'recording exited immediately');
+        const reason = await this.readStartFailure(plan, output, 'recording exited immediately');
         failures.push(`${plan.mode}: ${reason}`);
         await this.logger?.warn('simpleperf 录制策略启动后立即退出', {
           package: this.packageName,
@@ -407,10 +459,32 @@ class SimpleperfCapture {
         });
         continue;
       }
+      await this.removeStartLog(plan);
       return { plan, devicePid };
     }
-    const detail = failures.length ? `: ${failures.join('; ')}` : '';
+    const detail = failures.length
+      ? `: ${failures.length === 1 ? failures[0].replace(/^[^:]+:\s*/, '') : failures.join('; ')}`
+      : '';
     throw new AdbError(`failed to start simpleperf recording${detail}`);
+  }
+
+  async readStartFailure(plan, output, fallback) {
+    const command = `cat ${quote(plan.remoteStartLog)} 2>/dev/null`;
+    const log = plan.remoteScope === 'run-as'
+      ? await this.runAsShell(command, { check: false })
+      : await this.shell(command, { check: false });
+    await this.removeStartLog(plan);
+    return normalizeCommandFailure(log, normalizeCommandFailure(output, fallback));
+  }
+
+  async removeStartLog(plan) {
+    if (!plan.remoteStartLog) return;
+    const command = `rm -f ${quote(plan.remoteStartLog)}`;
+    if (plan.remoteScope === 'run-as') {
+      await this.runAsShell(command, { check: false });
+      return;
+    }
+    await this.shell(command, { check: false });
   }
 
   async resolveRecorderPid(plan, hintedPid) {
