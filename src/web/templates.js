@@ -311,7 +311,8 @@ export function renderLivePage() {
       transform: translate(-50%, 0);
     }
     .mini-head-actions .trace-help .help-tooltip,
-    .mini-head-actions .cpu-profile-help .help-tooltip {
+    .mini-head-actions .cpu-profile-help .help-tooltip,
+    .mini-head-actions .memory-dump-help .help-tooltip {
       left: auto;
       right: 0;
       top: calc(100% + 8px);
@@ -322,7 +323,9 @@ export function renderLivePage() {
     .mini-head-actions .trace-help:hover .help-tooltip,
     .mini-head-actions .trace-help:focus-within .help-tooltip,
     .mini-head-actions .cpu-profile-help:hover .help-tooltip,
-    .mini-head-actions .cpu-profile-help:focus-within .help-tooltip {
+    .mini-head-actions .cpu-profile-help:focus-within .help-tooltip,
+    .mini-head-actions .memory-dump-help:hover .help-tooltip,
+    .mini-head-actions .memory-dump-help:focus-within .help-tooltip {
       transform: translate(0, 0);
     }
     .help-tooltip-text {
@@ -815,6 +818,7 @@ export function renderLivePage() {
               <strong id="pssChartLabel">-</strong>
               <div class="mini-head-actions">
                 <button class="action-button" id="manualDumpButton" type="button">Dump Memory</button>
+                <span class="label-with-help memory-dump-help"><span class="help-badge" aria-label="Memory dump requirements" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>Memory Dump</strong> exports an Android HPROF heap snapshot. It is available when either the app is <strong>debuggable</strong> or the device is <strong>rooted</strong>. A <strong>profileable-only</strong> app can record CPU and Perfetto traces, but cannot export HPROF.</span></span></span>
                 <span class="inline-status hidden" id="manualDumpStatus"><span class="spinner"></span><span>Dumping HPROF...</span></span>
               </div>
             </div>
