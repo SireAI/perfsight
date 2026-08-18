@@ -45,4 +45,4 @@ This release supports `.apk` files. It reads ZIP metadata, Android binary XML, a
 
 ## Safety
 
-PerfSight limits inspected ZIP entry count and entry output size. It does not extract APK contents to the output directory.
+PerfSight limits inspected ZIP entry count and validates ZIP structure. It does not extract APK contents to the output directory.

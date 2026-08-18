@@ -11,6 +11,16 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.8] - 2026-08-18
+
+### Added
+
+### Changed
+
+### Fixed
+
+- APK analysis no longer rejects large DEX entries, avoiding false failures on production classes.dex files
+
 ## [0.3.7] - 2026-08-18
 
 ### Added

@@ -7,7 +7,6 @@ const LOCAL_SIGNATURE = 0x04034b50;
 const ZIP64_MAGIC_16 = 0xffff;
 const ZIP64_MAGIC_32 = 0xffffffff;
 const MAX_ENTRIES = 100_000;
-const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
 
 export async function readZipArchive(filePath) {
   const buffer = await readFile(filePath);
@@ -67,7 +66,6 @@ function findEndOfCentralDirectory(buffer) {
 }
 
 function readEntryContent(buffer, entry) {
-  if (entry.uncompressedSize > MAX_ENTRY_BYTES) throw new Error(`APK entry is too large to inspect: ${entry.name}`);
   if (entry.localOffset + 30 > buffer.length || buffer.readUInt32LE(entry.localOffset) !== LOCAL_SIGNATURE) {
     throw new Error(`invalid APK: local ZIP entry missing for ${entry.name}`);
   }
@@ -77,6 +75,6 @@ function readEntryContent(buffer, entry) {
   const compressed = buffer.subarray(start, start + entry.compressedSize);
   if (compressed.length !== entry.compressedSize) throw new Error(`invalid APK: truncated entry ${entry.name}`);
   if (entry.method === 0) return Buffer.from(compressed);
-  if (entry.method === 8) return inflateRawSync(compressed, { maxOutputLength: MAX_ENTRY_BYTES });
+  if (entry.method === 8) return inflateRawSync(compressed);
   throw new Error(`unsupported ZIP compression method ${entry.method} for ${entry.name}`);
 }
