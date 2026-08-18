@@ -11,6 +11,23 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.3.7] - 2026-08-18
+
+### Added
+
+- SDK-free APK artifact inspection and comparison through `perfsight artifact inspect` and `perfsight artifact compare`
+- Offline HTML, Markdown, and automation-oriented JSON reports for APK analysis
+- Expandable readable AndroidManifest.xml view and `--open` support for generated APK reports
+
+### Changed
+
+- APK comparison reports now highlight additions, removals, and modifications with visual status markers
+
+### Fixed
+
+- APK inspection no longer keeps two full copies of a large APK in memory
+- Browser launch failures for APK report opening no longer interrupt analysis
+
 ## [0.3.6] - 2026-08-12
 
 ### Added

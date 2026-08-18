@@ -12,6 +12,8 @@
 
 ## Recently Landed
 
+- APK First artifact analysis now runs locally through `perfsight artifact inspect <apk>` and `perfsight artifact compare <old> <new>`. It does not require adb, Android SDK, or Java. The first scope covers ZIP composition, binary/text Manifest metadata, permissions, component changes, basic DEX ID counts, HTML/Markdown/JSON reports, readable full Manifest output, and an optional `--open` browser handoff.
+
 - Web CPU recording performs a one-second device-side capability probe on initial device connection and reconnect only after the target app is running. Probe files are deleted and never exported; PackageManager profileable remains diagnostic-only.
 
 - npm package architecture was introduced
@@ -39,6 +41,8 @@
 
 ## Current Risks
 
+- APK artifact analysis explicitly rejects ZIP64 archives. Its Android binary XML behavior was validated with the `com.mi.car.mobile` 2.8.19 release APKs from 2026-08-03 and 2026-08-17; a checked-in binary APK fixture is still intentionally avoided to keep the package/repository lightweight.
+
 - Perfetto Start -> Stop has device validation; broader long-running text/Web sampling and HPROF capture coverage still needs device validation
 - Android `dumpsys meminfo` formatting can vary across OS/device versions
 - HPROF capture availability depends on debuggable/root capability
@@ -60,6 +64,8 @@
 - unit tests passed
 - CLI help smoke passed
 - package dry-run passed with a clean tarball
+- APK artifact analysis validation passed: `npm run verify` (53 tests) and `npm run pack:dry`; no Android device was connected for a real APK smoke test.
+- APK artifact analysis real-input validation passed: both 281-283 MB `com.mi.car.mobile` release APKs parsed binary Manifest, 14 DEX files, archive composition, and comparison output. The comparison reported a +1.43 MB APK delta, no permission changes, and one new exported receiver.
 - manual device validation on `2210132C / Android 16 / user` confirmed:
   - `run-as <package> simpleperf record -p <pid> -e task-clock:u -f 99 -g -o <file>` records successfully
   - `run-as <package> kill -INT <simpleperf-pid>` finalizes the file successfully

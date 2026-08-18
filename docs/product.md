@@ -11,6 +11,7 @@
 - 在疑似泄漏出现时主动保留现场
 - 为后续归因提供可直接使用的 `HPROF` 和元信息
 - 在需要时录制 App 响应时间线（Perfetto）或 CPU 函数热点（simpleperf）
+- 在不依赖 Android SDK 的情况下检查 APK 构成、Manifest、权限和版本间包体变化
 
 ## 核心价值
 
@@ -36,6 +37,7 @@
 - 稳定性回归
 - 无人值守后台监控
 - 疑似泄漏后的自动现场保留
+- APK 构建产物体积与权限回归检查
 
 ## 和 Android Studio Profiler 的区别
 

@@ -9,6 +9,9 @@ Run from source:
 ```bash
 npm run text -- com.mi.car.mobile
 npm run web -- com.mi.car.mobile
+npm run artifact -- inspect app-release.apk
+npm run artifact -- inspect app-release.apk --open
+npm run artifact -- compare previous.apk current.apk --mode web
 ```
 
 With leak capture:
@@ -30,6 +33,7 @@ Helpful command topics:
 npm run help
 npm run help:text
 npm run help:web
+npm run help -- artifact
 npm run help:leak
 npm run help:version
 npm run help:upgrade
@@ -77,12 +81,26 @@ PerfSight writes managed artifacts under `output-dir/`:
 - `captures/<package>/`
 - `simpleperf/<package>/`
 - `logs/<package>/`
+- `artifacts/inspect/<apk>/`
+- `artifacts/compare/<previous>__<current>/`
 
 `--reset-output-dir` removes the current package's managed artifacts before the next run. It does not delete unrelated files under `output-dir`.
 
 `--show-samples` only affects text mode. Periodic sample lines are hidden by default; this option enables them while startup, error, and automatic dump events remain visible in either case.
 
 Runtime logs are retained for seven days.
+
+## APK Artifact Analysis
+
+APK inspection is local and does not need adb, Android SDK, or Java:
+
+```bash
+npm run artifact -- inspect app-release.apk
+npm run artifact -- inspect app-release.apk --open
+npm run artifact -- compare previous.apk current.apk --mode web
+```
+
+It writes `analysis.json`, `report.json`, `report.md`, `report.txt`, and `report.html` beneath `artifacts/`. `analysis.json` is the full low-level analysis result; `report.json` is the stable automation report and `report.md` is the readable review report. The offline Web/HTML file focuses on overview, package-size changes, permissions, and Manifest.
 
 ## Automation Capture
 

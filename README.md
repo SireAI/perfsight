@@ -64,6 +64,21 @@ perfsight text com.example.app --capture trace --duration 15 --output-dir ./arti
 `memory` writes an HPROF and requires a debuggable app or rooted device. `cpu` uses device simpleperf and verifies availability for the running app with a short probe. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures.
 `--capture` is a one-shot operation and cannot be combined with `--enable-leak-capture`.
 
+### APK Artifact Analysis
+
+Analyze a local APK without `adb`, Android SDK, or Java:
+
+```bash
+perfsight artifact inspect app-release.apk
+perfsight artifact inspect app-release.apk --open
+perfsight artifact inspect app-release.apk --mode web
+perfsight artifact compare previous.apk current.apk
+perfsight artifact compare previous.apk current.apk --open
+perfsight artifact compare previous.apk current.apk --mode web
+```
+
+Artifact analysis reports APK composition, largest files, Manifest metadata, permissions, exported components, basic DEX reference counts, and security-focused findings. Compare mode adds file-size, permission, component, and application-attribute changes. Use `--open` to open the generated report automatically; with `--mode web --open`, it opens the local Web report. APK is the supported input format in this release.
+
 ### Common Commands
 
 ```bash
@@ -95,6 +110,9 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
   simpleperf/<package>/
   perfetto/<package>/
   logs/<package>/
+  artifacts/
+    inspect/<apk>/
+    compare/<previous>__<current>/
 ```
 
 `--reset-output-dir` clears the current package's existing `sessions`, `captures`, `simpleperf`, `perfetto`, and `logs` artifacts before a new run.
@@ -122,4 +140,5 @@ Perfetto uses the device-provided binary and records Android scheduling, CPU fre
 - [Leak Capture Design](docs/leak_capture_design.md)
 - [NPM Architecture](docs/npm_architecture.md)
 - [Product Notes](docs/product.md)
+- [APK Artifact Analysis](docs/apk_artifact_analysis.md)
 - [Development and Maintenance](docs/development_maintenance.md)

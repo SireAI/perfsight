@@ -64,10 +64,11 @@ test('parseArgs no longer accepts package name without subcommand', () => {
 test('printHelp shows top-level help topics', () => {
   let text = '';
   printHelp({ write(chunk) { text += chunk; } }, '');
-  assert.match(text, /perfsight help \[text\|web\|leak-capture\|version\|upgrade\]/);
+  assert.match(text, /perfsight help \[text\|web\|artifact\|leak-capture\|version\|upgrade\]/);
   assert.match(text, /Usage: perfsight text <package> \[options\]/);
   assert.match(text, /perfsight version \[options\]/);
   assert.match(text, /perfsight upgrade \[options\]/);
+  assert.match(text, /artifact inspect <apk>/);
   assert.match(text, /1\. text mode/);
   assert.match(text, /2\. web mode/);
 });

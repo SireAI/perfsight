@@ -4,7 +4,8 @@ const BOOL_FLAGS = new Set([
   'check-update',
   'force',
   'reset-output-dir',
-  'show-samples'
+  'show-samples',
+  'open'
 ]);
 
 const OPTION_DEFAULTS = {
@@ -70,7 +71,7 @@ export function parseArgs(argv) {
     command = 'help';
     helpTopic = positionals[1] || '';
     options.help = true;
-  } else if (positionals[0] === 'text' || positionals[0] === 'web' || positionals[0] === 'version' || positionals[0] === 'upgrade') {
+  } else if (positionals[0] === 'text' || positionals[0] === 'web' || positionals[0] === 'version' || positionals[0] === 'upgrade' || positionals[0] === 'artifact') {
     command = positionals[0];
     if (command === 'text' || command === 'web') {
       options.mode = command;
@@ -81,6 +82,8 @@ export function parseArgs(argv) {
     command,
     helpTopic,
     packageName,
+    artifactAction: command === 'artifact' ? positionals[1] || '' : '',
+    artifactInputs: command === 'artifact' ? positionals.slice(2) : [],
     options
   };
 }
@@ -137,6 +140,30 @@ Web options:
   --dump-hook <command>                   Run a script or command after dump completion
 
 Run \`perfsight help leak-capture\` for optional leak detection options.
+`);
+    return;
+  }
+
+  if (normalized === 'artifact' || normalized === 'apk') {
+    output.write(`Usage: perfsight artifact inspect <apk> [options]
+       perfsight artifact compare <previous.apk> <current.apk> [options]
+
+Analyze APK files locally. This command does not require adb, Android SDK, or Java.
+
+Examples:
+  perfsight artifact inspect app-release.apk
+  perfsight artifact inspect app-release.apk --open
+  perfsight artifact inspect app-release.apk --mode web
+  perfsight artifact compare old.apk new.apk
+  perfsight artifact compare old.apk new.apk --open
+  perfsight artifact compare old.apk new.apk --mode web --port 9000
+
+Options:
+  --mode <text|web>                      Display mode (default: text)
+  --output-dir <dir>                     Output directory (default: data)
+  --host <host>                          Web bind host (default: 127.0.0.1)
+  --port <port>                          Web bind port (default: 8765)
+  --open                                 Open the generated report in the default browser
 `);
     return;
   }
@@ -208,9 +235,10 @@ Upgrade options:
 
   output.write(`Usage: perfsight text <package> [options]
        perfsight web <package> [options]
+       perfsight artifact <inspect|compare> ... [options]
        perfsight version [options]
        perfsight upgrade [options]
-       perfsight help [text|web|leak-capture|version|upgrade]
+       perfsight help [text|web|artifact|leak-capture|version|upgrade]
 
 Android app CPU, PSS, leak watermark, and HPROF capture watcher over adb.
 
@@ -221,10 +249,15 @@ Modes:
   2. web mode
      perfsight web com.example.app
      perfsight web com.example.app --enable-leak-capture
+  3. artifact analysis
+     perfsight artifact inspect app-release.apk
+     perfsight artifact compare previous.apk current.apk --mode web
 
 Commands:
   version                                Show installed version and update status
   upgrade                                Upgrade global npm install
+  artifact inspect <apk>                 Analyze a local APK without SDK or adb
+  artifact compare <old> <new>           Compare two local APK files
 
 Common options:
   --interval <sec>                        CPU sample interval (default: 0.5)
@@ -260,6 +293,7 @@ Leak options:
 Topics:
   help text                               Show text-mode usage
   help web                                Show web-mode usage
+  help artifact                           Show APK artifact analysis usage
   help leak-capture                       Show leak-capture usage
   help version                            Show version usage
   help upgrade                            Show upgrade usage

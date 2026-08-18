@@ -1,6 +1,7 @@
 import { parseArgs, printHelp } from './args.js';
 import { run } from '../app/run.js';
 import { AdbClient } from '../adb/adb-client.js';
+import { runArtifact } from '../app/run-artifact.js';
 import {
   checkForSelfUpdate,
   formatSelfUpdateMessage,
@@ -130,7 +131,7 @@ export function formatCliError(error) {
 }
 
 export async function main(argv) {
-  const { command, packageName, options, helpTopic } = parseArgs(argv);
+  const { command, packageName, options, helpTopic, artifactAction, artifactInputs } = parseArgs(argv);
   if (options.help) {
     const topic = helpTopic || (command === 'text' || command === 'web' ? command : '');
     printHelp(process.stdout, topic);
@@ -142,6 +143,15 @@ export async function main(argv) {
   }
   if (command === 'upgrade') {
     await handleUpgradeCommand(options);
+    return;
+  }
+  if (command === 'artifact') {
+    if (artifactAction !== 'inspect' && artifactAction !== 'compare') throw new Error('artifact command must be inspect or compare');
+    if ((artifactAction === 'inspect' && artifactInputs.length !== 1) || (artifactAction === 'compare' && artifactInputs.length !== 2)) {
+      throw new Error(artifactAction === 'compare' ? 'artifact compare requires <previous.apk> <current.apk>' : 'artifact inspect requires <apk>');
+    }
+    if (options.mode && options.mode !== 'text' && options.mode !== 'web') throw new Error('--mode must be text or web');
+    await runArtifact({ action: artifactAction, inputs: artifactAction === 'compare' ? { previous: artifactInputs[0], current: artifactInputs[1] } : { current: artifactInputs[0] }, options });
     return;
   }
   if (!packageName) {

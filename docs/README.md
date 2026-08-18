@@ -13,6 +13,7 @@ Describes scope, target usage, and product intent.
 
 - [npm_architecture.md](/Users/sire/develop/project/perfsight/docs/npm_architecture.md)
 - [leak_capture_design.md](/Users/sire/develop/project/perfsight/docs/leak_capture_design.md)
+- [apk_artifact_analysis.md](/Users/sire/develop/project/perfsight/docs/apk_artifact_analysis.md)
 
 Describes npm packaging structure, module layering, and leak-capture rules.
 

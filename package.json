@@ -1,6 +1,6 @@
 {
   "name": "@sireai/perfsight",
-  "version": "0.3.6",
+  "version": "0.3.7",
   "description": "Android app CPU, PSS, leak watermark, and HPROF capture watcher over adb.",
   "repository": {
     "type": "git",
@@ -41,6 +41,7 @@
     "help:upgrade": "node ./bin/perfsight.js help upgrade",
     "text": "node ./bin/perfsight.js text",
     "web": "node ./bin/perfsight.js web",
+    "artifact": "node ./bin/perfsight.js artifact",
     "check": "node ./scripts/check-syntax.mjs",
     "clean:package": "node ./scripts/clean-package.mjs",
     "smoke": "node ./bin/perfsight.js --help",

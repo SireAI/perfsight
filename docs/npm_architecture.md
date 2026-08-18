@@ -27,6 +27,7 @@ src/
   cli/        参数解析、help 输出、版本检测、升级命令
   app/        应用编排，组装采样、判定、Text 控制、Web、报表
   adb/        adb shell/pull/process 封装
+  artifact/   无 SDK 的 APK ZIP、Manifest、DEX 摘要、比较与风险规则
   parsers/    /proc、top、dumpsys meminfo 纯解析器
   sampling/   进程采样、CPU/PSS sample 构建
   leak/       结构规则 + 最大 Java Heap 水位规则
@@ -59,6 +60,8 @@ CLI args
 - capture 模块只负责 HPROF 现场保留，不负责判定。
 - Perfetto 与 simpleperf 的设备进程都由 capture 模块拥有；app/run 退出时必须请求停止，设备端 lease 负责宿主异常消失后的兜底停止与清理。
 - app/run 是唯一编排层，负责生命周期和模块连接。
+- `src/artifact` 只分析本地 APK 文件；不调用 adb，也不依赖 Android SDK、Java 或 Web 状态。
+- `src/web` 为 artifact 命令提供只读本地浏览页面，页面只消费 artifact 分析结果。
 
 ## 已废弃规则
 
