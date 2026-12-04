@@ -24,6 +24,8 @@ const HEADER = [
   'leak_struct_state',
   'leak_watermark_state',
   'dump_hprof_path',
+  'dump_capture_path',
+  'dump_capture_format',
   'dump_manifest_path',
   'dump_type',
   'note'
@@ -68,6 +70,8 @@ export class SampleWriter {
       sample.leakStructState,
       sample.leakWatermarkState,
       sample.dumpHprofPath,
+      sample.dumpCapturePath,
+      sample.dumpCaptureFormat,
       sample.dumpManifestPath,
       sample.dumpType,
       sample.note

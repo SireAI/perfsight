@@ -11,6 +11,21 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.4.0] - 2026-12-04
+
+### Added
+
+- Capture Perfetto ART Heap Graph snapshots for profileable applications, including automatic leak-triggered capture and Web download.
+
+### Changed
+
+- Memory captures now default to Perfetto Heap Graph; use `--heap-format hprof` for traditional HPROF snapshots.
+- Dump hooks receive the capture path and format in addition to the existing HPROF argument.
+
+### Fixed
+
+- Open Heap Graph snapshots from the Web capture history in Perfetto UI.
+
 ## [0.3.8] - 2026-08-18
 
 ### Added

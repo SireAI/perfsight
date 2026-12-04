@@ -23,6 +23,7 @@ const OPTION_DEFAULTS = {
   'leak-max-dumps-per-pid': 2,
   'leak-max-dumps-per-session': 3,
   'leak-dump-dir': 'captures',
+  'heap-format': 'perfetto',
   duration: 30
 };
 
@@ -95,7 +96,7 @@ export function printHelp(output = process.stdout, topic = '') {
 
 Text mode writes CSV/session metadata and prints capture, dump, error, and lifecycle events.
 In an interactive terminal: T starts/stops Perfetto Trace, C starts/stops CPU recording,
-D captures HPROF when available, H shows status, and Q exits safely.
+D captures memory when available, H shows status, and Q exits safely.
 
 Examples:
   perfsight text com.example.app
@@ -113,6 +114,7 @@ Text-mode options:
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
   --show-samples                          Print periodic CPU/PSS sample lines
   --capture <memory|cpu|trace>             Capture once, then exit for automation
+  --heap-format <perfetto|hprof>          Memory snapshot format (default: perfetto)
   --duration <sec>                         CPU or trace recording duration (default: 30)
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
@@ -133,6 +135,7 @@ Examples:
   perfsight web com.example.app --port 9000
 
 Web options:
+  --heap-format <perfetto|hprof>          Memory snapshot format (default: perfetto)
   --host <host>                           Web bind host (default: 127.0.0.1)
   --port <port>                           Web bind port (default: 8765)
   --history-size <n>                      Web sample history size (default: 120)
@@ -183,7 +186,8 @@ Examples:
   perfsight web com.example.app --enable-leak-capture --leak-java-dump-ratio 0.85
 
 Leak options:
-  --enable-leak-capture                   Enable leak detection and automatic HPROF dump
+  --enable-leak-capture                   Enable leak detection and automatic memory capture
+  --heap-format <perfetto|hprof>          Memory snapshot format (default: perfetto)
   --leak-java-max-heap-mb <mb>            Max Java Heap; 0 reads dalvik.vm.heapgrowthlimit
   --leak-java-watch-ratio <ratio>         Watermark watch ratio (default: 0.70)
   --leak-java-dump-ratio <ratio>          Watermark dump ratio (default: 0.80)
@@ -191,7 +195,7 @@ Leak options:
   --leak-cooldown-sec <sec>               Cooldown after one automatic dump
   --leak-max-dumps-per-pid <n>            Max automatic dumps per pid
   --leak-max-dumps-per-session <n>        Max automatic dumps per session
-  --leak-dump-dir <dir>                   HPROF capture directory under output-dir
+  --leak-dump-dir <dir>                   Memory capture directory under output-dir
   --dump-hook <command>                   Run a script or command after dump completion
 
 Run \`perfsight help\` to see all options.
@@ -240,7 +244,7 @@ Upgrade options:
        perfsight upgrade [options]
        perfsight help [text|web|artifact|leak-capture|version|upgrade]
 
-Android app CPU, PSS, leak watermark, and HPROF capture watcher over adb.
+Android app CPU, PSS, leak watermark, and memory capture watcher over adb.
 
 Modes:
   1. text mode
@@ -266,6 +270,7 @@ Common options:
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
   --show-samples                          Print periodic CPU/PSS sample lines in text mode
   --capture <memory|cpu|trace>             Capture once, then exit in text mode
+  --heap-format <perfetto|hprof>          Memory snapshot format (default: perfetto)
   --duration <sec>                         CPU or trace recording duration (default: 30)
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
@@ -276,7 +281,7 @@ Web options:
   --history-size <n>                      Web sample history size (default: 120)
 
 Leak options:
-  --enable-leak-capture                   Enable leak detection and automatic HPROF dump
+  --enable-leak-capture                   Enable leak detection and automatic memory capture
   --leak-java-max-heap-mb <mb>            Max Java Heap; 0 reads dalvik.vm.heapgrowthlimit
   --leak-java-watch-ratio <ratio>         Watermark watch ratio (default: 0.70)
   --leak-java-dump-ratio <ratio>          Watermark dump ratio (default: 0.80)
@@ -284,7 +289,7 @@ Leak options:
   --leak-cooldown-sec <sec>               Cooldown after one automatic dump
   --leak-max-dumps-per-pid <n>            Max automatic dumps per pid
   --leak-max-dumps-per-session <n>        Max automatic dumps per session
-  --leak-dump-dir <dir>                   HPROF capture directory under output-dir
+  --leak-dump-dir <dir>                   Memory capture directory under output-dir
   --channel <latest|snapshot>             Release channel for version/upgrade
   --check-update                          Force a fresh npm version check
   --force                                 Reinstall even when already latest

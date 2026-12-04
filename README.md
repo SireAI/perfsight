@@ -49,7 +49,7 @@ Show periodic CPU/PSS sample lines in text mode:
 perfsight text com.mi.car.mobile --enable-leak-capture --show-samples
 ```
 
-When text mode runs in an interactive terminal, press `T` to start/stop a Perfetto trace, `C` for a CPU profile, `D` for a manual HPROF dump, `H` for status, or `Q` to stop safely. These controls are disabled for redirected output and CI runs.
+When text mode runs in an interactive terminal, press `T` to start/stop a Perfetto trace, `C` for a CPU profile, `D` for a manual memory capture, `H` for status, or `Q` to stop safely. These controls are disabled for redirected output and CI runs.
 
 ### Automation Capture
 
@@ -61,8 +61,30 @@ perfsight text com.example.app --capture cpu --duration 30 --output-dir ./artifa
 perfsight text com.example.app --capture trace --duration 15 --output-dir ./artifacts
 ```
 
-`memory` writes an HPROF and requires a debuggable app or rooted device. `cpu` uses device simpleperf and verifies availability for the running app with a short probe. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures.
-`--capture` is a one-shot operation and cannot be combined with `--enable-leak-capture`.
+`cpu` uses device simpleperf and verifies availability for the running app with a short probe. `trace` records a device-native Perfetto app-responsiveness trace. `--duration` defaults to 30 seconds for CPU and Perfetto captures. `--capture` is a one-shot operation and cannot be combined with `--enable-leak-capture`.
+
+### Memory Capture
+
+Memory capture defaults to a **Perfetto Heap Graph** (`.pftrace`). It requires Android 11 or later and typically a profileable or debuggable app. Open the trace in [Perfetto UI](https://ui.perfetto.dev/) and select the target process's ART heap dump marker to inspect object references.
+
+Use `--heap-format hprof` to capture a traditional HPROF instead. HPROF requires a debuggable app or a rooted device and can be opened in tools such as Android Studio or Eclipse MAT. PerfSight does not automatically switch formats if the selected format is unavailable.
+
+The selected format applies to automatic leak-triggered captures, the Web `Capture Memory` button, and the `D` control in interactive text mode:
+
+```bash
+# Automatically capture a Heap Graph when a leak rule triggers
+perfsight text com.mi.car.mobile --enable-leak-capture
+
+# Use HPROF for automatic and manual captures in Web mode
+perfsight web com.mi.car.mobile --enable-leak-capture --heap-format hprof
+
+# Capture one HPROF and exit
+perfsight text com.mi.car.mobile --capture memory --heap-format hprof
+```
+
+Snapshots and JSON metadata are saved under `./data/captures/<package>/<timestamp>_pid<PID>/` by default. `--output-dir` changes the output root; `--leak-dump-dir` changes the capture directory beneath it. Web mode provides download links and can open a Heap Graph in Perfetto UI. A `--dump-hook` receives `--capture` and `--capture-format`; HPROF captures also provide `--hprof`.
+
+Heap Graph validation checks the target PID, objects, and chunk sequence, but does not detect every possible trace data-loss condition. A Heap Graph records object references, not the full object contents of a traditional HPROF.
 
 ### APK Artifact Analysis
 
@@ -106,7 +128,9 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
     samples.csv
     session.json
     report.html
-  captures/<package>/
+  captures/<package>/<timestamp>_pid<PID>/
+    <package>_<timestamp>_pid<PID>.pftrace  # Default Heap Graph
+    <package>_<timestamp>_pid<PID>.json     # Capture metadata
   simpleperf/<package>/
   perfetto/<package>/
   logs/<package>/
@@ -114,6 +138,12 @@ PerfSight writes managed artifacts under `output-dir` with a package-scoped stru
     inspect/<apk>/
     compare/<previous>__<current>/
 ```
+
+After an automatic leak-triggered capture, the snapshot and its JSON metadata are saved in the capture directory. The JSON includes the target PID, format, trigger reasons, leak states, and sampled memory values. With `--heap-format hprof`, the snapshot has an `.hprof` extension instead of `.pftrace`.
+
+`samples.csv` records the leak status and snapshot path, `session.json` records device and monitoring configuration, and the runtime log records execution events. The offline `report.html` is exported when the session exits. In text mode, automatic capture success or failure is printed even when periodic samples are hidden.
+
+The default output root is `./data`, relative to the directory where you run PerfSight. Use `--output-dir <dir>` to select another root.
 
 `--reset-output-dir` clears the current package's existing `sessions`, `captures`, `simpleperf`, `perfetto`, and `logs` artifacts before a new run.
 
@@ -123,7 +153,7 @@ Text mode is quiet by default and prints startup, capture, dump, error, and exit
 
 - live App CPU chart
 - live Total PSS and composition chart
-- manual `Dump Memory`
+- manual `Capture Memory`
 - manual simpleperf `Start Recording` / `Stop Recording`
 - manual Perfetto `Start Trace` / `Stop Trace` for app responsiveness timelines, including before the app process starts
 - automatic leak-triggered dump capture

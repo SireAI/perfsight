@@ -2,6 +2,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { AdbClient, AdbError } from '../adb/adb-client.js';
 import { HprofCapture } from '../capture/hprof-capture.js';
+import { HeapGraphCapture } from '../capture/heap-graph-capture.js';
 import { createDumpHookRunner } from '../capture/dump-hook.js';
 import { createSimpleperfCapture } from '../capture/simpleperf-capture.js';
 import { createPerfettoCapture } from '../capture/perfetto-capture.js';
@@ -81,7 +82,7 @@ export async function run({ packageName, options }) {
       artifacts_root_dir: outputDir,
       session_dir: layout.sessionDir,
       cpu_profile_export_dir: cpuProfileExportDir,
-      hprof_export_dir: layout.capturesPackageDir,
+      memory_capture_dir: layout.capturesPackageDir,
       csv_path: csvPath,
       meta_path: metaPath,
       report_path: reportPath
@@ -130,7 +131,7 @@ export async function run({ packageName, options }) {
           metaPath,
           sampleStore,
           capture,
-          dumpReason: leakConfig.enabled ? capabilities.dumpReason : 'leak capture disabled',
+          dumpReason: leakConfig.enabled ? (capture ? 'memory capture available' : capabilities.dumpReason) : 'leak capture disabled',
           capabilities,
           deviceInfo,
           appMaxJavaHeapMb: javaHeapMaxMb,
@@ -231,7 +232,7 @@ export async function run({ packageName, options }) {
           });
           webState?.updateRuntime({
             capture,
-            dumpReason: leakConfig.enabled ? capabilities.dumpReason : 'leak capture disabled',
+            dumpReason: leakConfig.enabled ? (capture ? 'memory capture available' : capabilities.dumpReason) : 'leak capture disabled',
             capabilities,
             deviceInfo,
             appMaxJavaHeapMb: javaHeapMaxMb,
@@ -362,6 +363,9 @@ async function resolveJavaHeapMaxMb(adb, options) {
 
 function createCapture({ adb, packageName, outputDir, leakConfig, capabilities, forceEnabled = false }) {
   if (!leakConfig.enabled && !forceEnabled) return null;
+  if (leakConfig.heapFormat === 'perfetto') {
+    return new HeapGraphCapture({ adb, packageName, captureDir: path.join(outputDir, leakConfig.dumpDir) });
+  }
   if (!capabilities.debuggable && !capabilities.rooted) return null;
   return new HprofCapture({
     adb,
@@ -401,19 +405,21 @@ async function processLeakSample(sample, leakJudge, capture, webState, dumpHook)
       if (webState) {
         webState.dumpInProgress = true;
         webState.dumpInProgressType = 'leak';
-        webState.dumpInProgressMessage = 'leak-triggered HPROF capture in progress';
+        webState.dumpInProgressMessage = 'leak-triggered memory capture in progress';
       }
       const result = await capture.capture(sample, decision.reasons, 'leak');
-      sample.dumpHprofPath = result.hprofPath;
+      sample.dumpCapturePath = result.capturePath;
+      sample.dumpCaptureFormat = result.format;
+      sample.dumpHprofPath = result.hprofPath || '';
       sample.dumpManifestPath = result.manifestPath;
       sample.dumpType = 'leak';
       sample.leakStatus = 'dump-triggered';
-      sample.note = sample.note ? `${sample.note} | hprof dumped: ${path.basename(result.hprofPath)}` : `hprof dumped: ${path.basename(result.hprofPath)}`;
+      sample.note = sample.note ? `${sample.note} | memory captured: ${result.capturePath}` : `memory captured: ${result.capturePath}`;
       leakJudge.markDumped(sample);
-      await webState?.logger?.info('自动 HPROF dump 成功', {
+      await webState?.logger?.info('自动内存快照采集成功', {
         package: sample.package,
         reasons: decision.reasons,
-        hprof_path: result.hprofPath,
+        capture_path: result.capturePath,
         manifest_path: result.manifestPath
       });
       await runDumpHook(dumpHook, {
@@ -425,8 +431,8 @@ async function processLeakSample(sample, leakJudge, capture, webState, dumpHook)
         reasons: decision.reasons
       });
     } catch (error) {
-      sample.note = sample.note ? `${sample.note} | hprof dump failed: ${error.message}` : `hprof dump failed: ${error.message}`;
-      await webState?.logger?.error('自动 HPROF dump 失败', {
+      sample.note = sample.note ? `${sample.note} | memory capture failed: ${error.message}` : `memory capture failed: ${error.message}`;
+      await webState?.logger?.error('自动内存快照采集失败', {
         package: sample.package,
         reasons: decision.reasons,
         error: String(error?.message || error)
@@ -471,9 +477,9 @@ function shouldPrintTextSample(sample, options) {
 
 function isAutoDumpEventSample(sample) {
   if (!sample) return false;
-  if (sample.dumpType === 'leak' && sample.dumpHprofPath) return true;
+  if (sample.dumpType === 'leak' && sample.dumpCapturePath) return true;
   const note = String(sample.note || '');
-  return note.includes('hprof dumped:') || note.includes('hprof dump failed:');
+  return note.includes('memory captured:') || note.includes('memory capture failed:');
 }
 
 function fmt(value, suffix) {
@@ -529,7 +535,7 @@ async function toggleTextCpuProfile({ simpleperfCapture, latestSample, output })
 async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
   if (!capture) throw new Error('memory capture requires a debuggable app or rooted device');
   if (!latestSample?.pids?.length) throw new Error('waiting for a running app process');
-  output.write('[dump] capturing HPROF...\n');
+  output.write(`[dump] capturing ${capture.format === 'hprof' ? 'HPROF' : 'Perfetto Heap Graph'}...\n`);
   const result = await capture.capture(latestSample, ['manual-trigger'], 'manual');
   await runDumpHook(dumpHook, {
     event: 'dump_completed',
@@ -539,7 +545,7 @@ async function triggerTextDump({ capture, latestSample, dumpHook, output }) {
     result,
     reasons: ['manual-trigger']
   });
-  output.write(`[dump] saved ${result.hprofPath}\n`);
+  output.write(`[dump] saved ${result.capturePath}\n`);
 }
 
 async function runAutomatedCapture({ automation, capture, simpleperfCapture, perfettoCapture, sample, dumpHook, stop, output }) {
@@ -605,6 +611,8 @@ async function runDumpHook(dumpHook, { event, status, sample, dumpType, result, 
     timestampIso: sample.timestampIso,
     manifestPath: result?.manifestPath || '',
     hprofPath: result?.hprofPath || '',
+    capturePath: result?.capturePath || '',
+    captureFormat: result?.format || '',
     reasons: reasons || [],
     errorMessage: errorMessage || ''
   });

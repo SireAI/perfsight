@@ -53,6 +53,8 @@ export function buildSample(prev, curr, packageName) {
     leakStructState: 'struct-normal',
     leakWatermarkState: 'watermark-normal',
     dumpHprofPath: '',
+    dumpCapturePath: '',
+    dumpCaptureFormat: '',
     dumpManifestPath: '',
     dumpType: ''
   };
@@ -84,6 +86,8 @@ export function sampleToJson(sample) {
     leak_struct_state: sample.leakStructState,
     leak_watermark_state: sample.leakWatermarkState,
     dump_hprof_path: sample.dumpHprofPath,
+    dump_capture_path: sample.dumpCapturePath,
+    dump_capture_format: sample.dumpCaptureFormat,
     dump_manifest_path: sample.dumpManifestPath,
     dump_type: sample.dumpType
   };

@@ -817,9 +817,9 @@ export function renderLivePage() {
               <span>Total PSS &amp; Composition</span>
               <strong id="pssChartLabel">-</strong>
               <div class="mini-head-actions">
-                <button class="action-button" id="manualDumpButton" type="button">Dump Memory</button>
-                <span class="label-with-help memory-dump-help"><span class="help-badge" aria-label="Memory dump requirements" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>Memory Dump</strong> exports an Android HPROF heap snapshot. It is available when either the app is <strong>debuggable</strong> or the device is <strong>rooted</strong>. A <strong>profileable-only</strong> app can record CPU and Perfetto traces, but cannot export HPROF.</span></span></span>
-                <span class="inline-status hidden" id="manualDumpStatus"><span class="spinner"></span><span>Dumping HPROF...</span></span>
+                <button class="action-button" id="manualDumpButton" type="button">Capture Memory</button>
+                <span class="label-with-help memory-dump-help"><span class="help-badge" aria-label="Memory capture requirements" tabindex="0">?</span><span class="help-tooltip" role="tooltip"><span class="help-tooltip-text"><strong>Memory Capture</strong> defaults to a Perfetto Heap Graph on Android 11+ for profileable or debuggable apps. HPROF requires a debuggable app or rooted device and can be selected with --heap-format hprof.</span></span></span>
+                <span class="inline-status hidden" id="manualDumpStatus"><span class="spinner"></span><span>Capturing memory...</span></span>
               </div>
             </div>
             <canvas id="pssCanvas"></canvas>
@@ -840,7 +840,7 @@ export function renderLivePage() {
           <span>Status</span><strong id="dumpStatusText">idle</strong>
           <span>Type</span><strong id="dumpTypeText">-</strong>
           <span>Last Dump</span><strong id="dumpTimeText">-</strong>
-          <span>HPROF</span><strong id="dumpPathText">-</strong>
+          <span>Snapshot</span><strong id="dumpPathText">-</strong>
           <span>Manifest</span><strong id="manifestPathText">-</strong>
           <span>Message</span><strong id="dumpMessageText">-</strong>
         </div>
@@ -874,7 +874,7 @@ export function renderLivePage() {
     const noteItem = document.getElementById('noteItem');
     const cpuProfileTimer = document.getElementById('cpuProfileTimer');
     const perfettoTimer = document.getElementById('perfettoTimer');
-    const dumpButtonDefaultText = 'Dump Memory';
+    const dumpButtonDefaultText = 'Capture Memory';
     const cpuProfileButtonStartText = 'Start Recording';
     const cpuProfileButtonStopText = 'Stop Recording';
     const perfettoButtonStartText = 'Start Trace';
@@ -1098,7 +1098,7 @@ export function renderLivePage() {
         'Java ' + (sample.java_heap_mb !== null && sample.java_heap_mb !== undefined ? sample.java_heap_mb.toFixed(2) : '-') + 'MB',
         'Native ' + (sample.native_heap_mb !== null && sample.native_heap_mb !== undefined ? sample.native_heap_mb.toFixed(2) : '-') + 'MB'
       ].join(' · ');
-      const title = 'PerfSight HPROF Dumped (' + dumpType + ')';
+      const title = 'PerfSight Memory Captured (' + dumpType + ')';
       const tag = makeDumpKey(sample) || undefined;
       try {
         const notification = new Notification(title, {
@@ -1117,8 +1117,8 @@ export function renderLivePage() {
         });
         notification.onclick = function () {
           window.focus();
-          if (sample.hprof_download_url) {
-            window.open(sample.hprof_download_url, '_blank', 'noopener,noreferrer');
+          if (sample.capture_download_url) {
+            window.open(sample.capture_download_url, '_blank', 'noopener,noreferrer');
           }
           document.querySelector('.side')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         };
@@ -1766,7 +1766,7 @@ export function renderLivePage() {
         return '<div class="dump-entry">' +
           '<div class="dump-entry-head"><span>' + formatClock(entry.timestamp || entry.timestamp_iso) + '</span><span class="dump-tag">' + (entry.dump_type || '-') + '</span></div>' +
           '<div class="dump-entry-sub compact" title="' + escapeHtml(fullText) + '">' + escapeHtml('PID ' + (entry.pid || '-') + ' · ' + compactMiddle(fileName, 16, 18)) + '</div>' +
-          '<div class="dump-actions"><a class="dump-link" href="' + entry.hprof_download_url + '" download>HPROF</a><a class="dump-link" href="' + entry.manifest_download_url + '" download>Manifest</a></div>' +
+          '<div class="dump-actions">' + (entry.capture_format === 'perfetto' ? '<button class="dump-link" type="button" data-perfetto-url="' + escapeHtml(entry.capture_download_url) + '" data-perfetto-name="' + escapeHtml(fileName) + '">Open in Perfetto</button>' : '') + '<a class="dump-link" href="' + entry.capture_download_url + '" download>' + (entry.capture_format === 'perfetto' ? 'Trace' : 'HPROF') + '</a><a class="dump-link" href="' + entry.manifest_download_url + '" download>Manifest</a></div>' +
           '</div>';
       }).join('');
     }
@@ -2128,11 +2128,13 @@ export function renderLivePage() {
     manualDumpButton.addEventListener('click', triggerManualDump);
     document.getElementById('cpuProfileButton').addEventListener('click', triggerCpuProfile);
     document.getElementById('perfettoButton').addEventListener('click', triggerPerfetto);
-    document.getElementById('perfettoHistoryList').addEventListener('click', function (event) {
+    function handlePerfettoOpen(event) {
       const button = event.target.closest('[data-perfetto-url]');
       if (!button) return;
       openPerfettoTrace(button.dataset.perfettoUrl, button.dataset.perfettoName || 'trace.perfetto-trace').catch(function () {});
-    });
+    }
+    document.getElementById('perfettoHistoryList').addEventListener('click', handlePerfettoOpen);
+    document.getElementById('dumpHistoryList').addEventListener('click', handlePerfettoOpen);
     clearLegacyServiceWorkers();
     ensureNotificationPermission();
     ensureCpuProfileTimerLoop();

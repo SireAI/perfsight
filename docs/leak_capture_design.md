@@ -1,5 +1,7 @@
 # Leak Capture Design
 
+内存快照默认使用 Perfetto ART Heap Graph（Android 11+，profileable 或 debuggable）；通过 `--heap-format hprof` 选择原有 HPROF（debuggable 或 root）。手动和自动捕获使用相同格式。Heap Graph 检查目标 PID、对象和分片连续性，但不保证检测所有 trace 数据丢失；只有成功捕获才进入冷却。下面 HPROF 相关描述仅适用于 `hprof` 格式，泄漏判定规则不受格式影响。
+
 面向 `monkey` 随机测试和压测场景的内存泄漏捕获方案。
 
 目标只包含两件事：

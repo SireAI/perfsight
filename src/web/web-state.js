@@ -121,20 +121,22 @@ export class WebState {
     }
     this.dumpInProgress = true;
     this.dumpInProgressType = 'manual';
-    this.dumpInProgressMessage = 'manual HPROF capture in progress';
-    await this.logger?.info('开始手动触发 HPROF dump', {
+    this.dumpInProgressMessage = 'manual memory capture in progress';
+    await this.logger?.info('开始手动采集内存快照', {
       package: this.packageName,
       pid: sample.pids[0] || null
     });
     try {
       const result = await this.capture.capture(sample, ['manual-trigger'], 'manual');
-      sample.dumpHprofPath = result.hprofPath;
+      sample.dumpCapturePath = result.capturePath;
+      sample.dumpCaptureFormat = result.format;
+      sample.dumpHprofPath = result.hprofPath || '';
       sample.dumpManifestPath = result.manifestPath;
       sample.dumpType = 'manual';
-      sample.note = joinNote(sample.note, `manual hprof dumped: ${path.basename(result.hprofPath)}`);
-      await this.logger?.info('手动 HPROF dump 成功', {
+      sample.note = joinNote(sample.note, `manual memory captured: ${path.basename(result.capturePath)}`);
+      await this.logger?.info('手动内存快照采集成功', {
         package: this.packageName,
-        hprof_path: result.hprofPath,
+        capture_path: result.capturePath,
         manifest_path: result.manifestPath
       });
       await this.runDumpHook({
@@ -147,7 +149,7 @@ export class WebState {
       });
       return this.recordDump(sample, 'manual', result);
     } catch (error) {
-      await this.logger?.error('手动 HPROF dump 失败', {
+      await this.logger?.error('手动内存快照采集失败', {
         package: this.packageName,
         error: String(error?.message || error)
       });
@@ -168,8 +170,10 @@ export class WebState {
   }
 
   recordDumpFromSample(sample) {
-    if (!sample.dumpHprofPath || !sample.dumpManifestPath) return null;
+    if (!sample.dumpCapturePath || !sample.dumpManifestPath) return null;
     return this.recordDump(sample, sample.dumpType || 'leak', {
+      capturePath: sample.dumpCapturePath,
+      format: sample.dumpCaptureFormat,
       hprofPath: sample.dumpHprofPath,
       manifestPath: sample.dumpManifestPath
     });
@@ -185,14 +189,17 @@ export class WebState {
       package: sample.package,
       pid: sample.pids[0] || null,
       dump_type: dumpType,
-      dump_hprof_path: result.hprofPath,
+      dump_hprof_path: result.hprofPath || '',
+      dump_capture_path: result.capturePath,
+      capture_format: result.format,
       dump_manifest_path: result.manifestPath,
-      dump_hprof_name: path.basename(result.hprofPath),
+      dump_hprof_name: path.basename(result.capturePath),
       dump_manifest_name: path.basename(result.manifestPath),
       pss_mb: sample.pssMb ?? null,
       java_heap_mb: sample.javaHeapMb ?? null,
       native_heap_mb: sample.nativeHeapMb ?? null,
       hprof_download_url: `/downloads/${this.nextDumpId - 1}/hprof`,
+      capture_download_url: `/downloads/${this.nextDumpId - 1}/capture`,
       manifest_download_url: `/downloads/${this.nextDumpId - 1}/manifest`
     };
     this.dumpHistory.push(event);
@@ -528,6 +535,8 @@ export class WebState {
       timestampIso: sample.timestampIso,
       manifestPath: result?.manifestPath || '',
       hprofPath: result?.hprofPath || '',
+      capturePath: result?.capturePath || '',
+      captureFormat: result?.format || '',
       reasons: reasons || [],
       errorMessage: errorMessage || ''
     });

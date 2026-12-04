@@ -10,6 +10,7 @@ export class HprofCapture {
     this.packageName = packageName;
     this.captureDir = captureDir;
     this.useRoot = useRoot;
+    this.format = 'hprof';
   }
 
   async shell(command, { check = false } = {}) {
@@ -20,6 +21,13 @@ export class HprofCapture {
   }
 
   async capture(sample, reasons, dumpType = 'leak') {
+    if (this.busy) throw new AdbError('memory capture is already in progress');
+    this.busy = true;
+    try { return await this.captureOnce(sample, reasons, dumpType); }
+    finally { this.busy = false; }
+  }
+
+  async captureOnce(sample, reasons, dumpType = 'leak') {
     const pid = sample.pids[0];
     if (!pid) throw new AdbError('no pid available for hprof dump');
     const stamp = timestampStamp(sample.timestamp);
@@ -43,6 +51,7 @@ export class HprofCapture {
       pid,
       timestamp: sample.timestampIso,
       dump_type: dumpType,
+      capture_format: 'hprof',
       primary_dump_trigger_rule: primaryRule,
       primary_dump_trigger_label: triggerLabel(primaryRule),
       reasons,
@@ -60,7 +69,7 @@ export class HprofCapture {
       local_hprof_path: localHprof
     };
     await writeFile(manifestPath, jsonLine(manifest), 'utf8');
-    return { hprofPath: localHprof, manifestPath, manifest };
+    return { capturePath: localHprof, hprofPath: localHprof, format: 'hprof', manifestPath, manifest };
   }
 
   async remoteFileSize(remotePath) {

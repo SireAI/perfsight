@@ -1,7 +1,7 @@
 {
   "name": "@sireai/perfsight",
-  "version": "0.3.8",
-  "description": "Android app CPU, PSS, leak watermark, and HPROF capture watcher over adb.",
+  "version": "0.4.0",
+  "description": "Android app performance, leak monitoring, and memory capture over adb.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/SireAI/perfsight.git"

@@ -139,6 +139,7 @@ export function buildLeakConfig(options, javaHeapMaxMb) {
   const dumpRatio = Math.max(watchRatio, clamp(Number(options['leak-java-dump-ratio']), 0, 1));
   return {
     enabled: Boolean(options['enable-leak-capture']),
+    heapFormat: options['heap-format'] || 'perfetto',
     warmupSec: 10,
     dumpThresholdMb: Number(options['leak-dump-threshold-mb']),
     javaHeapMaxMb,

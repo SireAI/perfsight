@@ -74,11 +74,11 @@ export function startWebServer({ host, port, state }) {
         }
         return;
       }
-      const downloadMatch = request.url.match(/^\/downloads\/(\d+)\/(hprof|manifest)$/);
+      const downloadMatch = request.url.match(/^\/downloads\/(\d+)\/(hprof|capture|manifest)$/);
       if ((request.method === 'GET' || request.method === 'HEAD') && downloadMatch) {
         const event = state.findDump(Number(downloadMatch[1]));
         const artifact = downloadMatch[2];
-        const filePath = artifact === 'hprof' ? event?.dump_hprof_path : event?.dump_manifest_path;
+        const filePath = artifact === 'capture' ? event?.dump_capture_path : artifact === 'hprof' ? event?.dump_hprof_path : event?.dump_manifest_path;
         if (!filePath) {
           send(response, 404, 'text/plain; charset=utf-8', 'dump not found');
           return;

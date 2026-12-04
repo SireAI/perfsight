@@ -9,7 +9,7 @@
 
 - 在 `monkey`、压测、稳定性回归这类长时间场景里持续监控
 - 在疑似泄漏出现时主动保留现场
-- 为后续归因提供可直接使用的 `HPROF` 和元信息
+- 为后续归因提供 Perfetto Heap Graph 或 HPROF 和元信息
 - 在需要时录制 App 响应时间线（Perfetto）或 CPU 函数热点（simpleperf）
 - 在不依赖 Android SDK 的情况下检查 APK 构成、Manifest、权限和版本间包体变化
 

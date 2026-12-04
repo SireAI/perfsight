@@ -22,6 +22,8 @@ export function buildDumpHookArgs(payload) {
   pushArg(args, '--status', payload.status);
   pushArg(args, '--manifest', payload.manifestPath);
   pushArg(args, '--hprof', payload.hprofPath);
+  pushArg(args, '--capture', payload.capturePath);
+  pushArg(args, '--capture-format', payload.captureFormat);
   pushArg(args, '--runtime-log', payload.runtimeLogPath);
   if (Array.isArray(payload.reasons)) {
     payload.reasons.forEach((reason) => pushArg(args, '--reason', reason));

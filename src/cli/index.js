@@ -159,6 +159,9 @@ export async function main(argv) {
     process.exitCode = 2;
     return;
   }
+  if (!['perfetto', 'hprof'].includes(options['heap-format'])) {
+    throw new Error('--heap-format must be perfetto or hprof');
+  }
   await maybeNotifySelfUpdate(command, options);
   await run({ packageName, options });
 }

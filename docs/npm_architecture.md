@@ -31,7 +31,7 @@ src/
   parsers/    /proc、top、dumpsys meminfo 纯解析器
   sampling/   进程采样、CPU/PSS sample 构建
   leak/       结构规则 + 最大 Java Heap 水位规则
-  capture/    HPROF、simpleperf、Perfetto 录制、pull、本地 manifest
+  capture/    Heap Graph、HPROF、simpleperf、Perfetto 录制、pull、本地 manifest
   storage/    CSV、session meta
   web/        本地 HTTP API、WebState、轻量前端
   report/     离线 HTML 报表
@@ -47,7 +47,7 @@ CLI args
   -> PackageCollector.snapshot()
   -> buildSample(prev, curr)
   -> LeakJudge.evaluate(sample)
-  -> HprofCapture.capture(sample)
+  -> HeapGraphCapture / HprofCapture.capture(sample)
   -> SampleWriter / WebState / Report
 ```
 
