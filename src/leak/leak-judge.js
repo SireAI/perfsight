@@ -6,6 +6,9 @@ export class LeakJudge {
     this.structSuspectStreak = 0;
     this.structGapHighStreak = 0;
     this.structRecoverStreak = 0;
+    this.lastStructureRefreshId = null;
+    this.currentStructureState = 'struct-normal';
+    this.currentStructureReasons = [];
     this.lastDumpAt = 0;
     this.dumpCountsByPid = new Map();
     this.dumpCountSession = 0;
@@ -26,11 +29,15 @@ export class LeakJudge {
       return decision('warmup');
     }
 
+    const previousRefreshId = this.lastStructureRefreshId;
     const [structState, structReasons] = this.evaluateStructure(sample);
     const [watermarkState, watermarkReasons] = this.evaluateWatermark(sample);
     const reasons = [...structReasons, ...watermarkReasons];
     const leakStatus = this.classify(sample, structState, watermarkState);
-    const dumpRequested = this.shouldDump(sample, structState, watermarkState);
+    const hasFreshMeminfo = sample.meminfoRefreshId === undefined || sample.meminfoRefreshId === null
+      ? true
+      : sample.meminfoRefreshed === true && sample.meminfoRefreshId > 0 && sample.meminfoRefreshId !== previousRefreshId;
+    const dumpRequested = hasFreshMeminfo && this.shouldDump(sample, structState, watermarkState);
     return { leakStatus, reasons, structState, watermarkState, dumpRequested };
   }
 
@@ -47,20 +54,34 @@ export class LeakJudge {
     this.structSuspectStreak = 0;
     this.structGapHighStreak = 0;
     this.structRecoverStreak = 0;
+    this.lastStructureRefreshId = null;
+    this.currentStructureState = 'struct-normal';
+    this.currentStructureReasons = [];
     this.startedAt = Date.now() / 1000;
   }
 
   evaluateStructure(sample) {
+    const refreshId = sample.meminfoRefreshId ?? null;
+    if (refreshId !== null && refreshId === this.lastStructureRefreshId) {
+      return [this.currentStructureState, [...this.currentStructureReasons]];
+    }
+    if (refreshId !== null) this.lastStructureRefreshId = refreshId;
     const gap = sample.activityGap;
     const reasons = [];
-    if (gap === null || gap === undefined) return ['struct-normal', reasons];
+    if (gap === null || gap === undefined) {
+      this.currentStructureState = 'struct-normal';
+      this.currentStructureReasons = reasons;
+      return [this.currentStructureState, reasons];
+    }
     if (gap <= 1) {
       this.structRecoverStreak += 1;
       if (this.structRecoverStreak >= this.config.structRecoverHits) {
         this.structSuspectStreak = 0;
         this.structGapHighStreak = 0;
       }
-      return ['struct-normal', reasons];
+      this.currentStructureState = 'struct-normal';
+      this.currentStructureReasons = reasons;
+      return [this.currentStructureState, reasons];
     }
     this.structRecoverStreak = 0;
     if (gap >= this.config.structGapSuspect) this.structSuspectStreak += 1;
@@ -71,13 +92,19 @@ export class LeakJudge {
     reasons.push(`activity_gap=${gap}`);
     if (this.structSuspectStreak >= this.config.structHighHits || this.structGapHighStreak >= this.config.structHighGapHits) {
       reasons.push('struct-high-confidence');
-      return ['struct-high-confidence', reasons];
+      this.currentStructureState = 'struct-high-confidence';
+      this.currentStructureReasons = reasons;
+      return [this.currentStructureState, reasons];
     }
     if (this.structSuspectStreak >= this.config.structSuspectHits) {
       reasons.push('struct-suspected');
-      return ['struct-suspected', reasons];
+      this.currentStructureState = 'struct-suspected';
+      this.currentStructureReasons = reasons;
+      return [this.currentStructureState, reasons];
     }
-    return ['struct-normal', reasons];
+    this.currentStructureState = 'struct-normal';
+    this.currentStructureReasons = reasons;
+    return [this.currentStructureState, reasons];
   }
 
   evaluateWatermark(sample) {

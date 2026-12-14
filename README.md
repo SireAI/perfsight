@@ -65,7 +65,7 @@ perfsight text com.example.app --capture trace --duration 15 --output-dir ./arti
 
 ### Memory Capture
 
-Memory capture defaults to a **Perfetto Heap Graph** (`.pftrace`). It requires Android 11 or later and typically a profileable or debuggable app. Open the trace in [Perfetto UI](https://ui.perfetto.dev/) and select the target process's ART heap dump marker to inspect object references.
+Memory capture defaults to a **Perfetto Heap Graph** (`.pftrace`). It requires **Android 11 (API 30) or later** and typically a profileable or debuggable app. On Android 10 and earlier, select HPROF instead and meet its requirements below. Open the trace in [Perfetto UI](https://ui.perfetto.dev/) and select the target process's ART heap dump marker to inspect object references.
 
 Use `--heap-format hprof` to capture a traditional HPROF instead. HPROF requires a debuggable app or a rooted device and can be opened in tools such as Android Studio or Eclipse MAT. PerfSight does not automatically switch formats if the selected format is unavailable.
 
@@ -144,6 +144,8 @@ After an automatic leak-triggered capture, the snapshot and its JSON metadata ar
 `samples.csv` records the leak status and snapshot path, `session.json` records device and monitoring configuration, and the runtime log records execution events. The offline `report.html` is exported when the session exits. In text mode, automatic capture success or failure is printed even when periodic samples are hidden.
 
 The default output root is `./data`, relative to the directory where you run PerfSight. Use `--output-dir <dir>` to select another root.
+
+The default monitoring interval is 1 second. `dumpsys meminfo` refreshes independently at 3 seconds by default (`--pss-interval 3`); cached results are not counted as new structure-rule hits and cannot trigger an automatic capture.
 
 `--reset-output-dir` clears the current package's existing `sessions`, `captures`, `simpleperf`, `perfetto`, and `logs` artifacts before a new run.
 

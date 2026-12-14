@@ -11,6 +11,17 @@ The format is based on Keep a Changelog.
 
 ### Fixed
 
+## [0.4.1] - 2026-12-14
+
+### Added
+
+### Changed
+
+- Default monitoring interval is now 1 second, and cached `dumpsys meminfo` samples no longer advance structure-rule streaks.
+- Automatic memory captures require a fresh successful meminfo refresh, avoiding triggers from stale cached data.
+
+### Fixed
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

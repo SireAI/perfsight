@@ -11,6 +11,8 @@ export class PackageCollector {
     this.lastPssKb = null;
     this.lastBreakdownKb = {};
     this.lastObjects = {};
+    this.meminfoRefreshId = 0;
+    this.currentPid = null;
   }
 
   resetRuntimeCache() {
@@ -18,10 +20,16 @@ export class PackageCollector {
     this.lastPssKb = null;
     this.lastBreakdownKb = {};
     this.lastObjects = {};
+    this.currentPid = null;
   }
 
   async snapshot() {
     const pids = await this.getPids();
+    const pid = pids[0] ?? null;
+    if (pid !== this.currentPid) {
+      this.resetRuntimeCache();
+      this.currentPid = pid;
+    }
     const { total, idle } = await this.readCpuTotals();
     if (pids.length === 0) {
       return {
@@ -35,6 +43,8 @@ export class PackageCollector {
         pssKb: null,
         pssBreakdownKb: {},
         meminfoObjects: {},
+        meminfoRefreshId: this.meminfoRefreshId,
+        meminfoRefreshed: false,
         pids: []
       };
     }
@@ -61,6 +71,8 @@ export class PackageCollector {
       pssKb: pss.pssKb,
       pssBreakdownKb: pss.breakdownKb,
       meminfoObjects: pss.objects,
+      meminfoRefreshId: pss.refreshId,
+      meminfoRefreshed: pss.refreshed,
       pids: processTimes.map((proc) => proc.pid).length ? processTimes.map((proc) => proc.pid) : pids
     };
   }
@@ -131,7 +143,9 @@ export class PackageCollector {
       return {
         pssKb: this.lastPssKb,
         breakdownKb: { ...this.lastBreakdownKb },
-        objects: { ...this.lastObjects }
+        objects: { ...this.lastObjects },
+        refreshId: this.meminfoRefreshId,
+        refreshed: false
       };
     }
     const output = await this.adb.shell(`dumpsys meminfo ${this.packageName}`, { check: false });
@@ -141,6 +155,7 @@ export class PackageCollector {
       this.lastPssKb = parsed.totalPssKb;
       this.lastBreakdownKb = parsed.breakdownKb;
       this.lastObjects = parsed.objects;
+      this.meminfoRefreshId += 1;
     } else if (force) {
       this.resetRuntimeCache();
       this.lastPssAt = now;
@@ -148,7 +163,9 @@ export class PackageCollector {
     return {
       pssKb: this.lastPssKb,
       breakdownKb: { ...this.lastBreakdownKb },
-      objects: { ...this.lastObjects }
+      objects: { ...this.lastObjects },
+      refreshId: this.meminfoRefreshId,
+      refreshed: parsed.totalPssKb !== null
     };
   }
 }

@@ -1,6 +1,6 @@
 # Leak Capture Design
 
-内存快照默认使用 Perfetto ART Heap Graph（Android 11+，profileable 或 debuggable）；通过 `--heap-format hprof` 选择原有 HPROF（debuggable 或 root）。手动和自动捕获使用相同格式。Heap Graph 检查目标 PID、对象和分片连续性，但不保证检测所有 trace 数据丢失；只有成功捕获才进入冷却。下面 HPROF 相关描述仅适用于 `hprof` 格式，泄漏判定规则不受格式影响。
+内存快照默认使用 Perfetto ART Heap Graph（要求 Android 11 / API 30 或以上，应用通常需为 profileable 或 debuggable）；Android 10 及以下可通过 `--heap-format hprof` 选择 HPROF，但仍要求 debuggable 或 root。手动和自动捕获使用相同格式，格式不可用时不会自动切换。Heap Graph 检查目标 PID、对象和分片连续性，但不保证检测所有 trace 数据丢失；只有成功捕获才进入冷却。下面 HPROF 相关描述仅适用于 `hprof` 格式，泄漏判定规则不受格式影响。
 
 面向 `monkey` 随机测试和压测场景的内存泄漏捕获方案。
 
@@ -43,7 +43,7 @@ HPROF 主要服务于 Java/Kotlin 堆问题，所以本方案把结果分成三�
 - `total_pss_mb`、`java_heap_mb`、`native_heap_mb` 来自 `dumpsys meminfo <package>` 的 `App Summary`
 - `activities`、`view_root_impl` 来自 `dumpsys meminfo` 的 `Objects`
 
-Monkey 场景不建议过高频率跑 `dumpsys meminfo`，建议通过 `--pss-interval` 控制刷新周期。
+Monkey 场景不建议过高频率跑 `dumpsys meminfo`，建议通过 `--pss-interval` 控制刷新周期。PerfSight 默认监控循环为 1 秒，`dumpsys meminfo` 默认每 3 秒主动刷新一次；缓存期间生成的 sample 不会重复累计结构规则命中，只有真实刷新产生的新 `meminfo_refresh_id` 才参与结构计数。自动 dump 仅在当前循环成功刷新 meminfo 时触发，读取失败或缓存数据不会触发。
 
 ## 3. 判定思路
 
@@ -76,9 +76,11 @@ activity_gap = Activities - ViewRootImpl
 
 命中规则：
 
-- 连续 `2` 个点满足 `activity_gap >= 2` => `STRUCT_SUSPECTED`
-- 连续 `6` 个点满足 `activity_gap >= 2` => `STRUCT_HIGH_CONFIDENCE`
-- 连续 `3` 个点满足 `activity_gap >= 3` => `STRUCT_HIGH_CONFIDENCE`
+- `activity_gap >= 2` 命中 `2` 次 => `STRUCT_SUSPECTED`
+- `activity_gap >= 2` 命中 `6` 次 => `STRUCT_HIGH_CONFIDENCE`
+- `activity_gap >= 3` 连续命中 `3` 次 => `STRUCT_HIGH_CONFIDENCE`
+
+`gap <= 1` 少于 3 次时不会清空既有异常计数，缺失结构数据也不会清空计数，因此 `gap >= 2` 的命中次数并非严格连续。
 
 恢复规则：
 

@@ -3,6 +3,8 @@
 ## Current State
 
 - Memory captures default to Perfetto Heap Graph; `--heap-format hprof` selects HPROF. Heap Graph validates target PID and chunk sequencing but does not validate all trace data-loss conditions.
+- Default monitoring interval is now 1 second. Structure-rule streaks only advance on a new `meminfo_refresh_id`, preventing cached `dumpsys meminfo` samples from causing false high-confidence states.
+- Automatic captures now require a fresh successful meminfo refresh. This change has unit coverage but still needs a connected-device sampling and capture regression test.
 - Device validation: on Xiaomi 2410DPN6CC / Android 16 / API 36, `text com.mi.car.mobile --capture memory` exported a target-PID Heap Graph successfully. Android 11 timing, Web capture and HPROF fallback have not been retested on-device for this change.
 
 - npm package skeleton exists with `@sireai/perfsight` metadata

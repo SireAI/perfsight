@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parseArgs, printHelp } from '../src/cli/args.js';
 
+test('monitoring interval defaults to one second', () => {
+  assert.equal(parseArgs(['text', 'com.example.app']).options.interval, 1);
+});
+
 test('parseArgs recognizes help command and topic', () => {
   const parsed = parseArgs(['help', 'web']);
   assert.equal(parsed.command, 'help');

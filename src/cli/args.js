@@ -9,7 +9,7 @@ const BOOL_FLAGS = new Set([
 ]);
 
 const OPTION_DEFAULTS = {
-  interval: 0.5,
+  interval: 1,
   'pss-interval': 3.0,
   'history-size': 120,
   'output-dir': 'data',
@@ -108,7 +108,7 @@ Examples:
   perfsight text com.example.app --serial emulator-5554
 
 Text-mode options:
-  --interval <sec>                        CPU sample interval (default: 0.5)
+  --interval <sec>                        CPU sample interval (default: 1)
   --pss-interval <sec>                    dumpsys meminfo refresh interval (default: 3)
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
@@ -264,7 +264,7 @@ Commands:
   artifact compare <old> <new>           Compare two local APK files
 
 Common options:
-  --interval <sec>                        CPU sample interval (default: 0.5)
+  --interval <sec>                        CPU sample interval (default: 1)
   --pss-interval <sec>                    dumpsys meminfo refresh interval (default: 3)
   --output-dir <dir>                      Output directory (default: data)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
