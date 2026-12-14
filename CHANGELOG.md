@@ -7,6 +7,14 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+### Changed
+
+### Fixed
+
+## [0.4.2] - 2026-12-14
+
+### Added
+
 - Select Activity Gap, Java Heap Watermark, or both with `--leak-rules` in text and web modes.
 
 ### Changed
