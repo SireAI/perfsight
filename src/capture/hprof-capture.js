@@ -98,10 +98,12 @@ export class HprofCapture {
 function leakRuleTypes(sample, reasons, dumpType) {
   if (dumpType !== 'leak') return [];
   const result = [];
-  if (sample.leakStructState !== 'struct-normal' || reasons.some((reason) => reason.startsWith('struct-') || reason.startsWith('activity_gap='))) {
+  if (sample.leakStructState !== 'struct-disabled' &&
+      (sample.leakStructState !== 'struct-normal' || reasons.some((reason) => reason.startsWith('struct-') || reason.startsWith('activity_gap=')))) {
     result.push('struct');
   }
-  if (sample.leakWatermarkState !== 'watermark-normal' || reasons.some((reason) => reason.startsWith('watermark-') || reason.startsWith('java_heap_ratio='))) {
+  if (sample.leakWatermarkState !== 'watermark-disabled' &&
+      (sample.leakWatermarkState !== 'watermark-normal' || reasons.some((reason) => reason.startsWith('watermark-') || reason.startsWith('java_heap_ratio=')))) {
     result.push('watermark');
   }
   return result;

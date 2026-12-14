@@ -17,6 +17,9 @@
 
 ## Recently Landed
 
+- `--leak-rules` selects Activity Gap, Java Heap Watermark, or both (default) without changing the `--enable-leak-capture` opt-in. Regression tests cover CLI configuration, single-rule isolation, the combined trigger, and meminfo deduplication with structure disabled.
+- Rule-selection review added explicit disabled states, fixed high-confidence status precedence, and verified HPROF rule attribution. All 68 tests and the package dry run passed. Before publishing, validate both single-rule settings on a connected device and check the CSV states and snapshot reasons; no device was listed by adb during the review.
+
 - APK First artifact analysis now runs locally through `perfsight artifact inspect <apk>` and `perfsight artifact compare <old> <new>`. It does not require adb, Android SDK, or Java. The first scope covers ZIP composition, binary/text Manifest metadata, permissions, component changes, basic DEX ID counts, HTML/Markdown/JSON reports, readable full Manifest output, and an optional `--open` browser handoff.
 
 - Web CPU recording performs a one-second device-side capability probe on initial device connection and reconnect only after the target app is running. Probe files are deleted and never exported; PackageManager profileable remains diagnostic-only.

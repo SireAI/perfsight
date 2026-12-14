@@ -1,12 +1,19 @@
+const ACTIVITY_GAP = 'activity-gap';
+const JAVA_HEAP_WATERMARK = 'java-heap-watermark';
+export const DEFAULT_LEAK_RULES = Object.freeze([ACTIVITY_GAP, JAVA_HEAP_WATERMARK]);
+
 export class LeakJudge {
   constructor(config) {
     this.config = config;
+    const rules = config.rules ?? DEFAULT_LEAK_RULES;
+    this.structureEnabled = rules.includes(ACTIVITY_GAP);
+    this.watermarkEnabled = rules.includes(JAVA_HEAP_WATERMARK);
     this.startedAt = Date.now() / 1000;
     this.currentPid = null;
     this.structSuspectStreak = 0;
     this.structGapHighStreak = 0;
     this.structRecoverStreak = 0;
-    this.lastStructureRefreshId = null;
+    this.lastMeminfoRefreshId = null;
     this.currentStructureState = 'struct-normal';
     this.currentStructureReasons = [];
     this.lastDumpAt = 0;
@@ -29,14 +36,17 @@ export class LeakJudge {
       return decision('warmup');
     }
 
-    const previousRefreshId = this.lastStructureRefreshId;
-    const [structState, structReasons] = this.evaluateStructure(sample);
-    const [watermarkState, watermarkReasons] = this.evaluateWatermark(sample);
+    const refreshId = sample.meminfoRefreshId ?? null;
+    const repeatedMeminfo = refreshId !== null && refreshId === this.lastMeminfoRefreshId;
+    if (refreshId !== null) this.lastMeminfoRefreshId = refreshId;
+    const [structState, structReasons] = this.evaluateStructureSample(sample, repeatedMeminfo);
+    const [watermarkState, watermarkReasons] = this.watermarkEnabled
+      ? this.evaluateWatermark(sample)
+      : ['watermark-disabled', []];
     const reasons = [...structReasons, ...watermarkReasons];
     const leakStatus = this.classify(sample, structState, watermarkState);
-    const hasFreshMeminfo = sample.meminfoRefreshId === undefined || sample.meminfoRefreshId === null
-      ? true
-      : sample.meminfoRefreshed === true && sample.meminfoRefreshId > 0 && sample.meminfoRefreshId !== previousRefreshId;
+    const hasFreshMeminfo = refreshId === null ||
+      (sample.meminfoRefreshed === true && refreshId > 0 && !repeatedMeminfo);
     const dumpRequested = hasFreshMeminfo && this.shouldDump(sample, structState, watermarkState);
     return { leakStatus, reasons, structState, watermarkState, dumpRequested };
   }
@@ -54,18 +64,19 @@ export class LeakJudge {
     this.structSuspectStreak = 0;
     this.structGapHighStreak = 0;
     this.structRecoverStreak = 0;
-    this.lastStructureRefreshId = null;
+    this.lastMeminfoRefreshId = null;
     this.currentStructureState = 'struct-normal';
     this.currentStructureReasons = [];
     this.startedAt = Date.now() / 1000;
   }
 
+  evaluateStructureSample(sample, repeatedMeminfo) {
+    if (!this.structureEnabled) return ['struct-disabled', []];
+    if (repeatedMeminfo) return [this.currentStructureState, this.currentStructureReasons];
+    return this.evaluateStructure(sample);
+  }
+
   evaluateStructure(sample) {
-    const refreshId = sample.meminfoRefreshId ?? null;
-    if (refreshId !== null && refreshId === this.lastStructureRefreshId) {
-      return [this.currentStructureState, [...this.currentStructureReasons]];
-    }
-    if (refreshId !== null) this.lastStructureRefreshId = refreshId;
     const gap = sample.activityGap;
     const reasons = [];
     if (gap === null || gap === undefined) {
@@ -128,15 +139,14 @@ export class LeakJudge {
 
   classify(sample, structState, watermarkState) {
     if (this.inCooldown(sample.timestamp)) return 'cooldown';
-    if (structState === 'struct-high-confidence') return 'leak-suspected';
-    if (structState === 'struct-suspected') return 'watching';
-    if (watermarkState === 'watermark-high-confidence') return 'leak-suspected';
-    if (watermarkState === 'watermark-suspected') return 'watching';
+    if (structState === 'struct-high-confidence' || watermarkState === 'watermark-high-confidence') return 'leak-suspected';
+    if (structState === 'struct-suspected' || watermarkState === 'watermark-suspected') return 'watching';
     if (
+      this.watermarkEnabled &&
       sample.pssMb !== null &&
       sample.pssMb >= this.config.dumpThresholdMb &&
       (sample.javaHeapMb === null || sample.javaHeapMb < this.config.javaHeapMaxMb * this.config.javaHeapWatchRatio) &&
-      structState === 'struct-normal'
+      (structState === 'struct-normal' || structState === 'struct-disabled')
     ) {
       return 'non-java-memory-pressure';
     }
@@ -166,6 +176,7 @@ export function buildLeakConfig(options, javaHeapMaxMb) {
   const dumpRatio = Math.max(watchRatio, clamp(Number(options['leak-java-dump-ratio']), 0, 1));
   return {
     enabled: Boolean(options['enable-leak-capture']),
+    rules: [...(options['leak-rules'] ?? DEFAULT_LEAK_RULES)],
     heapFormat: options['heap-format'] || 'perfetto',
     warmupSec: 10,
     dumpThresholdMb: Number(options['leak-dump-threshold-mb']),

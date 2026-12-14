@@ -6,6 +6,28 @@ test('monitoring interval defaults to one second', () => {
   assert.equal(parseArgs(['text', 'com.example.app']).options.interval, 1);
 });
 
+test('leak rules accept one rule or a comma-separated pair in either mode', () => {
+  const both = ['activity-gap', 'java-heap-watermark'];
+  for (const mode of ['text', 'web']) {
+    const args = [mode, 'com.example.app'];
+    assert.deepEqual(parseArgs(args).options['leak-rules'], both);
+    for (const rule of both) {
+      assert.deepEqual(parseArgs([...args, '--leak-rules', rule]).options['leak-rules'], [rule]);
+    }
+    assert.deepEqual(parseArgs([...args, `--leak-rules=${both.join(',')}`]).options['leak-rules'], both);
+  }
+  assert.equal(parseArgs(['text', 'com.example.app', '--leak-rules', both[0]]).options['enable-leak-capture'], undefined);
+});
+
+test('leak rules reject invalid, empty, duplicate, and missing values', () => {
+  const args = ['text', 'com.example.app', '--leak-rules'];
+  for (const value of ['', 'unknown', 'activity-gap,', 'activity-gap,activity-gap']) {
+    assert.throws(() => parseArgs([...args, value]), /--leak-rules expects/);
+  }
+  assert.throws(() => parseArgs(args), /missing value for --leak-rules/);
+  assert.throws(() => parseArgs([...args, '--enable-leak-capture']), /missing value for --leak-rules/);
+});
+
 test('parseArgs recognizes help command and topic', () => {
   const parsed = parseArgs(['help', 'web']);
   assert.equal(parsed.command, 'help');
@@ -106,8 +128,9 @@ test('printHelp shows web topic help', () => {
 test('printHelp shows leak topic help', () => {
   let text = '';
   printHelp({ write(chunk) { text += chunk; } }, 'leak-capture');
-  assert.match(text, /structure rule/);
-  assert.match(text, /watermark rule/);
+  assert.match(text, /activity-gap +Structure rule/);
+  assert.match(text, /java-heap-watermark +Watermark rule/);
+  assert.match(text, /--leak-rules <list>.*default: both/);
   assert.match(text, /--dump-hook <command>/);
   assert.doesNotMatch(text, /leak-warmup-sec/);
   assert.doesNotMatch(text, /leak-struct-gap-suspect/);

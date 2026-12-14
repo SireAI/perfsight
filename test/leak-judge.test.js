@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LeakJudge } from '../src/leak/leak-judge.js';
+import { parseArgs } from '../src/cli/args.js';
+import { buildLeakConfig, LeakJudge } from '../src/leak/leak-judge.js';
 
 function makeConfig() {
   return {
@@ -33,6 +34,63 @@ function makeSample({ timestamp = Date.now() / 1000, javaHeapMb = 0, pssMb = 0, 
     activityGap: gap
   };
 }
+
+function makeCliJudge(rules, enabled = true) {
+  const args = ['text', 'com.example.app'];
+  if (enabled) args.push('--enable-leak-capture');
+  if (rules) args.push('--leak-rules', rules);
+  const config = buildLeakConfig(parseArgs(args).options, 100);
+  return new LeakJudge({ ...config, warmupSec: 0 });
+}
+
+test('activity-gap alone ignores the watermark and keeps the structure PSS gate', () => {
+  const judge = makeCliJudge('activity-gap');
+  const sample = makeSample({ gap: 3, javaHeapMb: 90, pssMb: 255 });
+  for (let id = 1; id <= 3; id += 1) {
+    const result = judge.evaluate({ ...sample, meminfoRefreshId: id, meminfoRefreshed: true });
+    assert.equal(result.dumpRequested, false);
+    assert.equal(result.watermarkState, 'watermark-disabled');
+    assert.ok(result.reasons.every((reason) => !reason.startsWith('java_heap_')));
+  }
+  const high = judge.evaluate({ ...sample, pssMb: 256, meminfoRefreshId: 4, meminfoRefreshed: true });
+  assert.equal(high.structState, 'struct-high-confidence');
+  assert.equal(high.dumpRequested, true);
+});
+
+test('java-heap-watermark alone ignores activity gap and only dumps on fresh samples', () => {
+  const judge = makeCliJudge('java-heap-watermark');
+  const sample = makeSample({ gap: 3, javaHeapMb: 75, pssMb: 300 });
+  for (let id = 1; id <= 6; id += 1) {
+    const result = judge.evaluate({ ...sample, meminfoRefreshId: id, meminfoRefreshed: true });
+    assert.equal(result.dumpRequested, false);
+    assert.equal(result.structState, 'struct-disabled');
+    assert.ok(result.reasons.every((reason) => !reason.startsWith('activity_gap=')));
+  }
+  const high = { ...sample, javaHeapMb: 80, pssMb: 100, meminfoRefreshId: 7, meminfoRefreshed: true };
+  assert.equal(judge.evaluate(high).dumpRequested, true);
+  assert.equal(judge.evaluate(high).dumpRequested, false);
+  assert.equal(judge.evaluate({ ...high, meminfoRefreshed: false }).dumpRequested, false);
+});
+
+test('default and explicit pairs keep the combined trigger, with capture opt-in', () => {
+  const sample = makeSample({ gap: 2, javaHeapMb: 75, pssMb: 100 });
+  for (const rules of [undefined, 'activity-gap,java-heap-watermark']) {
+    const judge = makeCliJudge(rules);
+    assert.equal(judge.evaluate({ ...sample, meminfoRefreshId: 1, meminfoRefreshed: true }).dumpRequested, false);
+    assert.equal(judge.evaluate({ ...sample, meminfoRefreshId: 2, meminfoRefreshed: true }).dumpRequested, true);
+  }
+  assert.equal(makeCliJudge('java-heap-watermark', false).evaluate(sample).leakStatus, 'disabled');
+});
+
+test('a high watermark outranks a structure watch state', () => {
+  const judge = makeCliJudge();
+  const sample = makeSample({ gap: 2, javaHeapMb: 80, pssMb: 100 });
+  judge.evaluate({ ...sample, meminfoRefreshId: 1, meminfoRefreshed: true });
+  const result = judge.evaluate({ ...sample, meminfoRefreshId: 2, meminfoRefreshed: true });
+  assert.equal(result.structState, 'struct-suspected');
+  assert.equal(result.leakStatus, 'leak-suspected');
+  assert.equal(result.dumpRequested, true);
+});
 
 test('watermark high confidence requests dump without trend windows', () => {
   const judge = new LeakJudge(makeConfig());

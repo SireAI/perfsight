@@ -37,6 +37,15 @@ perfsight text com.mi.car.mobile --enable-leak-capture
 perfsight web com.mi.car.mobile --enable-leak-capture
 ```
 
+Both leak rules are enabled by default. Use `--leak-rules` to select one rule:
+
+```bash
+perfsight text com.mi.car.mobile --enable-leak-capture --leak-rules activity-gap
+perfsight web com.mi.car.mobile --enable-leak-capture --leak-rules java-heap-watermark
+```
+
+Use `--leak-rules activity-gap,java-heap-watermark` to explicitly select both and keep their combined trigger. Activity Gap alone still requires high structure confidence and the Total PSS threshold; Java Heap Watermark alone requires the dump ratio. The option does not enable automatic capture without `--enable-leak-capture`.
+
 Start from a clean artifact set for the current package:
 
 ```bash

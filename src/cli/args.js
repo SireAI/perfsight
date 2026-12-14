@@ -1,3 +1,7 @@
+import { DEFAULT_LEAK_RULES } from '../leak/leak-judge.js';
+
+const LEAK_RULES_HELP = '  --leak-rules <list>                     activity-gap, java-heap-watermark (comma-separated; default: both)';
+
 const BOOL_FLAGS = new Set([
   'help',
   'enable-leak-capture',
@@ -43,7 +47,7 @@ const NUMBER_OPTIONS = new Set([
 ]);
 
 export function parseArgs(argv) {
-  const options = { ...OPTION_DEFAULTS };
+  const options = { ...OPTION_DEFAULTS, 'leak-rules': [...DEFAULT_LEAK_RULES] };
   const positionals = [];
   let command = '';
   let helpTopic = '';
@@ -63,8 +67,16 @@ export function parseArgs(argv) {
       continue;
     }
     const value = inlineValue !== undefined ? inlineValue : argv[++index];
-    if (value === undefined) {
+    if (value === undefined || (name === 'leak-rules' && value.startsWith('--'))) {
       throw new Error(`missing value for --${name}`);
+    }
+    if (name === 'leak-rules') {
+      const rules = value.split(',').map((rule) => rule.trim());
+      if (rules.some((rule) => !DEFAULT_LEAK_RULES.includes(rule)) || new Set(rules).size !== rules.length) {
+        throw new Error('--leak-rules expects activity-gap, java-heap-watermark, or both separated by a comma (no duplicates)');
+      }
+      options[name] = rules;
+      continue;
     }
     options[name] = NUMBER_OPTIONS.has(name) ? Number(value) : value;
   }
@@ -118,6 +130,7 @@ Text-mode options:
   --duration <sec>                         CPU or trace recording duration (default: 30)
   --serial <device-id>                    adb device serial
   --dump-hook <command>                   Run a script or command after dump completion
+${LEAK_RULES_HELP}
 
 Run \`perfsight help leak-capture\` for optional leak detection options.
 `);
@@ -141,6 +154,7 @@ Web options:
   --history-size <n>                      Web sample history size (default: 120)
   --reset-output-dir                      Clear this package's existing artifacts under output-dir before run
   --dump-hook <command>                   Run a script or command after dump completion
+${LEAK_RULES_HELP}
 
 Run \`perfsight help leak-capture\` for optional leak detection options.
 `);
@@ -175,18 +189,19 @@ Options:
     output.write(`Usage: perfsight text <package> --enable-leak-capture [options]
        perfsight web <package> --enable-leak-capture [options]
 
-Leak capture uses only:
-  1. structure rule: Activities - ViewRootImpl
-  2. watermark rule: java_heap_mb / java_heap_max_mb
+Both rules are enabled by default when leak capture is enabled:
+  activity-gap         Structure rule: Activities - ViewRootImpl
+  java-heap-watermark  Watermark rule: java_heap_mb / java_heap_max_mb
 
 Examples:
   perfsight text com.example.app --enable-leak-capture
-  perfsight web com.example.app --enable-leak-capture
+  perfsight web com.example.app --enable-leak-capture --leak-rules activity-gap
   perfsight text com.example.app --enable-leak-capture --leak-java-max-heap-mb 512
   perfsight web com.example.app --enable-leak-capture --leak-java-dump-ratio 0.85
 
 Leak options:
   --enable-leak-capture                   Enable leak detection and automatic memory capture
+${LEAK_RULES_HELP}
   --heap-format <perfetto|hprof>          Memory snapshot format (default: perfetto)
   --leak-java-max-heap-mb <mb>            Max Java Heap; 0 reads dalvik.vm.heapgrowthlimit
   --leak-java-watch-ratio <ratio>         Watermark watch ratio (default: 0.70)
@@ -282,6 +297,7 @@ Web options:
 
 Leak options:
   --enable-leak-capture                   Enable leak detection and automatic memory capture
+${LEAK_RULES_HELP}
   --leak-java-max-heap-mb <mb>            Max Java Heap; 0 reads dalvik.vm.heapgrowthlimit
   --leak-java-watch-ratio <ratio>         Watermark watch ratio (default: 0.70)
   --leak-java-dump-ratio <ratio>          Watermark dump ratio (default: 0.80)

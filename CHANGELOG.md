@@ -7,9 +7,13 @@ The format is based on Keep a Changelog.
 
 ### Added
 
+- Select Activity Gap, Java Heap Watermark, or both with `--leak-rules` in text and web modes.
+
 ### Changed
 
 ### Fixed
+
+- Distinguish disabled leak rules from normal results and preserve high-confidence status when the other rule is only suspected.
 
 ## [0.4.1] - 2026-12-14
 

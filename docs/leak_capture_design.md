@@ -52,7 +52,11 @@ Monkey 场景不建议过高频率跑 `dumpsys meminfo`，建议通过 `--pss-in
 1. `结构规则`：直接看 `Activities` 与 `ViewRootImpl` 的关系
 2. `最大内存水位规则`：看当前 `Java Heap` 是否达到最大 Java Heap 的配置比例
 
+`--enable-leak-capture` 是总开关，默认同时启用两条规则。`--leak-rules activity-gap` 仅启用结构规则，`--leak-rules java-heap-watermark` 仅启用水位规则；`--leak-rules activity-gap,java-heap-watermark` 显式启用两者。未启用的规则不参与判定或触发，也不产生对应的判定原因，原始采样指标仍保留。会话 JSON 的 `leak_capture.rules` 记录所选规则。
+
 旧的 Java Heap 趋势窗口规则已经废弃，不再参与判定。
+
+单规则模式下，已判定样本把未选择的规则标为 `struct-disabled` 或 `watermark-disabled`，而不是正常。两条规则同时启用时，任一高风险信号优先于另一条规则的观察状态。
 
 ## 4. 结构规则
 
@@ -120,6 +124,8 @@ activity_gap = Activities - ViewRootImpl
 3. `STRUCT_HIGH_CONFIDENCE` 且 `total_pss_mb >= leak_dump_threshold_mb`
 
 第 3 条是结构规则的 Total PSS 兜底项，用于 Java Heap 水位不明显但整体内存和 Activity 结构都异常的情况。
+
+仅启用水位规则时只适用第 1 条；仅启用结构规则时只适用第 3 条；第 2 条要求同时启用两条规则。
 
 不触发 HPROF 的情况：
 
